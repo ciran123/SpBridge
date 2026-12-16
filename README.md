@@ -31,6 +31,8 @@
 
 ```text
 src/                 核心与插件源码
+launcher/            一键启动器源码
+bin/                 启动器可执行文件
 lua/                 通用 Lua 模板
 manifests/           5 个分类插件清单
 tools/               构建与插件开关脚本
@@ -41,13 +43,16 @@ NOTICE               第三方参考与致谢
 
 ## 快速开始
 
-普通用户无需构建源码。将插件包放入兼容的插件平台目录后，在插件管理页按需启用；所有分类插件默认关闭。
+`bin\SpBridgeLauncher.exe` 是一键启动器：自动提权、启动/等待游戏、注入运行时 DLL，并在进入游戏后自动打开插件界面。使用前先编辑同目录的 `SpBridgeLauncher.ini` 填写目标进程与路径。详见 [docs/LAUNCHER.md](docs/LAUNCHER.md)。
+
+普通用户也可以在兼容的插件平台中手动启用插件包；所有分类插件默认关闭。
 
 开发者构建需要 Windows x64、Visual Studio 2022 C++ 工具链、CMake 3.22+，以及外部提供的兼容插件平台 SDK。
 
 ```bat
 set BacklaneSDK_DIR=<path-to-sdk>
 tools\build.bat
+tools\build_launcher.bat
 ```
 
 详见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md) 与 [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)。
@@ -55,6 +60,7 @@ tools\build.bat
 ## 文档
 
 - [用户指南](docs/USER_GUIDE.md)
+- [一键启动器](docs/LAUNCHER.md)
 - [开发者指南](docs/DEVELOPER_GUIDE.md)
 - [架构说明](docs/ARCHITECTURE.md)
 - [API 参考](docs/API_REFERENCE.md)
