@@ -19,7 +19,7 @@ if not exist "%ROOT%\build\launcher" mkdir "%ROOT%\build\launcher"
 cl /nologo /EHsc /O2 /W4 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
   /Fo:"%ROOT%\build\launcher\\" /Fe:"%ROOT%\bin\SpBridgeLauncher.exe" ^
   "%ROOT%\launcher\main.cpp" ^
-  /link /SUBSYSTEM:CONSOLE user32.lib shell32.lib advapi32.lib
+  /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib
 
 if errorlevel 1 exit /b 1
 echo built %ROOT%\bin\SpBridgeLauncher.exe
