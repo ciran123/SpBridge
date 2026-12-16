@@ -16,9 +16,15 @@ set "ROOT=%~dp0.."
 if not exist "%ROOT%\bin" mkdir "%ROOT%\bin"
 if not exist "%ROOT%\build\launcher" mkdir "%ROOT%\build\launcher"
 
-cl /nologo /EHsc /O2 /W4 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
+rc /nologo /fo "%ROOT%\build\launcher\app.res" "%ROOT%\launcher\app.rc"
+if errorlevel 1 exit /b 1
+
+copy /y "%ROOT%\SpBridgeLauncher.ini" "%ROOT%\bin\SpBridgeLauncher.ini" >nul
+
+cl /nologo /utf-8 /EHsc /O2 /W4 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
   /Fo:"%ROOT%\build\launcher\\" /Fe:"%ROOT%\bin\SpBridgeLauncher.exe" ^
   "%ROOT%\launcher\main.cpp" ^
+  "%ROOT%\build\launcher\app.res" ^
   /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib
 
 if errorlevel 1 exit /b 1
