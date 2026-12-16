@@ -1,0 +1,12 @@
+build/
+*.pdb
+*.ilk
+*.lib
+*.exp
+*.log
+*.bak
+cfg.txt
+hotkeys.txt
+safety.txt
+.DS_Store
+Thumbs.db
