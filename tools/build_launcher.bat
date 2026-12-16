@@ -25,7 +25,7 @@ cl /nologo /utf-8 /EHsc /O2 /W4 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOM
   /Fo:"%ROOT%\build\launcher\\" /Fe:"%ROOT%\bin\SpBridgeLauncher.exe" ^
   "%ROOT%\launcher\main.cpp" ^
   "%ROOT%\build\launcher\app.res" ^
-  /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib advapi32.lib
+  /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib uuid.lib gdiplus.lib
 
 if errorlevel 1 exit /b 1
 echo built %ROOT%\bin\SpBridgeLauncher.exe

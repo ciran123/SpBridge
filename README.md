@@ -43,7 +43,7 @@ NOTICE               第三方参考与致谢
 
 ## 快速开始
 
-`bin\SpBridgeLauncher.exe` 是带主窗口的一键启动器，双击即打开：点击“开始游戏”自动启动/等待游戏并注入，或点击“一键注入”附加到已运行进程；进入游戏后自动打开插件页面（默认 Insert）。程序无 cmd 窗口，自动发现进程与运行时目录，日志写入 exe 同目录 `SpBridgeLauncher.log`。详见 [docs/LAUNCHER.md](docs/LAUNCHER.md)。
+`bin\SpBridgeLauncher.exe` 是参考 Cabbird 启动器交互设计的 GUI 外壳，双击即打开主页面：上方是“启动 / 设置”分段栏；启动页提供启动器目录、游戏目录、自动探测/自动打开界面开关、进程状态和事件日志；底部是“开始游戏并附加”和“一键注入”。点击主按钮后自动查找进程与运行时目录、注入并在进入游戏后打开插件页面。程序无 cmd 窗口，日志写入 exe 同目录 `SpBridgeLauncher.log`。详见 [docs/LAUNCHER.md](docs/LAUNCHER.md)。
 
 普通用户也可以在兼容的插件平台中手动启用插件包；所有分类插件默认关闭。
 
