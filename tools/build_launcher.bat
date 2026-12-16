@@ -14,9 +14,10 @@ set "PATH=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\
 
 set "ROOT=%~dp0.."
 if not exist "%ROOT%\bin" mkdir "%ROOT%\bin"
+if not exist "%ROOT%\build\launcher" mkdir "%ROOT%\build\launcher"
 
 cl /nologo /EHsc /O2 /W4 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
-  /Fe:"%ROOT%\bin\SpBridgeLauncher.exe" ^
+  /Fo:"%ROOT%\build\launcher\\" /Fe:"%ROOT%\bin\SpBridgeLauncher.exe" ^
   "%ROOT%\launcher\main.cpp" ^
   /link /SUBSYSTEM:CONSOLE user32.lib shell32.lib advapi32.lib
 
