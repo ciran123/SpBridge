@@ -1,22 +1,31 @@
 # 一键启动器
 
-`SpBridgeLauncher.exe` 是带主窗口的 GUI 启动器。界面布局参考了 Cabbird 启动器的公开设计语言（标题栏、分段模式栏、路径卡片、进程状态、底部主操作按钮），但不包含其源码或二进制；本仓库仍为 Apache-2.0。
+`SpBridgeLauncher.exe` 是带主窗口的 GUI 启动器。主界面直接参照 CabbirdLauncher 1.2.1 运行时主页面绘制：浅色主题、圆角标题栏、分段模式栏、路径卡片、开关、进程状态与右下角“启动并附加”按钮。设计来源为 CabbirdAP/Cabbird（AGPL-3.0-only，基线提交 `5c2ba567dcec10229d65e5d1e0348dda387e5c87`）；本项目不包含其源码或二进制，并以 AGPL-3.0-only 分发。
 
-双击 exe 后直接显示主页面，不会弹出 cmd 窗口。
+双击 exe 后直接显示主页面（1266×846），不会弹出 cmd 窗口。
 
 ## 主界面
 
+### 顶部栏
+
+- 左侧为程序图标与标题 `SpBridgeLauncher`，右侧为最小化与关闭按钮（可拖动标题栏移动窗口，双击标题栏最大化/还原）。
+- 第一段分段栏：**启动 / 设置**。
+- 第二段分段栏：**自动 / 启动器 / 直启**，对应 `LaunchMode=auto|launcher|direct`：
+  - **自动**：先附加已运行的进程；未找到时按配置启动启动器或游戏。
+  - **启动器**：先启动 `LauncherPath`，再等待目标进程。
+  - **直启**：直接启动 `GamePath`。
+- 右侧橙色胶囊显示当前启动器版本（如 `v1.0.0`）。
+
 ### 启动页
 
-- **启动器目录**：可选。点击“选择”指定官方启动器 exe。若配置了 `LauncherPath` 与 `LauncherClickX/Y`，“开始游戏并附加”会先启动启动器并点击其开始按钮。
-- **游戏目录**：可选。点击“选择”指定游戏安装目录；配置后可直接启动游戏 exe。
+- **启动器目录**：可选。点击右侧文件夹按钮指定官方启动器 exe。若配置了 `LauncherPath` 与 `LauncherClickX/Y`，“启动并附加”会先启动启动器并点击其开始按钮。
+- **游戏目录**：可选。点击右侧文件夹按钮指定游戏安装目录；配置后可直接启动游戏 exe。
 - **自动探测游戏进程**：开启后按 `UnrealWindow` 窗口和 `ProcessKeywords` 打分识别目标进程。
 - **注入后自动打开插件界面**：默认开启；注入成功后把游戏窗口置前并发送热键（默认 Insert）。
 - **完成后关闭启动器**：默认关闭；若开启，附加成功后启动器自动退出。
-- **进程状态**：每 1 秒刷新；显示是否发现游戏进程、PID、运行时 DLL 路径。点击“刷新”可立即重新探测。
-- **事件日志区**：显示最近的状态变化；完整日志写入 exe 同目录 `SpBridgeLauncher.log`。
-- **一键注入**：不启动任何程序，直接查找已运行进程、注入 DLL 并尝试打开插件页面。
-- **开始游戏并附加**：启动启动器/游戏、等待目标进程、注入并打开插件页面。
+- **游戏进程**：每 1 秒刷新；显示是否发现游戏进程及 PID。点击右侧刷新图标可立即重新探测。
+- **启动并附加**：启动启动器/游戏、等待目标进程、注入并打开插件页面；若进程已存在则直接注入。
+- 完整日志写入 exe 同目录 `SpBridgeLauncher.log`。
 
 ### 设置页
 
@@ -25,7 +34,8 @@
 - **注入后等待（秒）**：注入后到发送打开界面热键之间的等待，范围 0–60。
 - **插件界面热键**：点击后按任意键绑定；Esc 取消。显示为 `Insert`、`F9`、`Ctrl` 等。
 - **编辑配置文件**：用记事本打开 `SpBridgeLauncher.ini`；外部修改建议重启启动器。
-- **恢复默认设置**：恢复开关、等待时间和热键，保留已选择的路径。
+- **恢复默认设置**：恢复开关、启动模式、等待时间和热键，保留已选择的路径。
+- **一键注入**：不启动任何程序，直接查找已运行进程、注入 DLL 并尝试打开插件页面。
 - 底部常驻风险提示：危险项目容易封号，请短时限制性使用；高危功能未完全测试，bug 较多。
 
 ## 自动探测
@@ -46,7 +56,7 @@ ProcessKeywords=Client,Shipping,Win64
 TargetProcess=TARGET_PROCESS.exe
 RuntimeRoot=.
 RuntimeDll=Backlane.Core.dll
-RuntimeSearchDepth=2
+LaunchMode=auto
 GamePath=
 LauncherPath=
 LauncherArgs=
@@ -62,6 +72,7 @@ CloseAfterAttach=0
 - `TargetProcess`：要等待的进程名；`TARGET_PROCESS.exe` 表示优先自动探测。
 - `ProcessKeywords`：自动探测时的关键词，逗号分隔。
 - `RuntimeRoot` / `RuntimeDll`：注入 DLL 所在目录与文件名；找不到时自动搜索。
+- `LaunchMode`：`auto` / `launcher` / `direct`，对应顶部第二段分段栏。
 - `GamePath`：直接启动的游戏路径；留空则跳过。
 - `LauncherPath` / `LauncherArgs`：先启动第三方启动器。
 - `LauncherClickX/Y`：启动器窗口中开始按钮的客户区坐标；`-1` 禁用。
@@ -85,6 +96,38 @@ bin\SpBridgeLauncher.ini
 ```
 
 构建脚本使用 MSVC x64、Windows SDK 资源编译器和 GDI+，把 `launcher/icon.ico` 编入 exe。若本机 VS/SDK 路径不同，请修改脚本中的路径。
+
+## 封装发布包
+
+`tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url]`）把启动器、Backlane 运行时、`SpBridgeCore.dll` 与 5 个分类插件打成一个可分发压缩包，并生成在线插件源所需的索引：
+
+```text
+dist/
+  SpBridge-1.0.0-windows-x64/          解压后的发布目录
+    SpBridgeLauncher.exe
+    SpBridgeLauncher.ini
+    Backlane/                          Backlane 运行时 + SpBridgeCore.dll + 5 个分类插件
+    docs/  README.md  LICENSE  NOTICE
+  SpBridge-1.0.0-windows-x64.zip      便携压缩包
+  SHA256SUMS.txt                      压缩包与插件 ZIP 的 SHA-256
+  repo/pluginmaster.json              Backlane 在线插件索引（5 个分类插件）
+  repo/zips/<id>-1.0.0.zip            单插件 ZIP（根目录直接是 manifest.json）
+```
+
+打包前需先完成：
+
+1. `tools\build.bat`（或已放置好 `build\package\{core,SpBridge1Combat..5Display}`）。
+2. `tools\build_launcher.bat`。
+3. 准备一个包含 `Backlane\Backlane.Core.dll` 的 Backlane 运行时目录（`--runtime`）。
+
+`pluginmaster.json` 中的下载地址由 `--repo-base` 决定，例如：
+
+```bat
+python tools\package_release.py --runtime E:\path\to\backlane-stage ^
+  --repo-base https://github.com/<owner>/<repo>/releases/download/v1.0.0
+```
+
+不传 `--repo-base` 时使用 `https://github.com/OWNER/REPO/releases/download/v1.0.0/...` 占位，发布前需替换。打包脚本只复制干净的运行时文件（不含日志、缓存、崩溃转储与本地状态），并重新生成 `config/plugin-enablement.json`（5 个分类插件默认关闭）。
 
 ## 调试
 

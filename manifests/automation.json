@@ -4,7 +4,7 @@
   "name": "自动",
   "description": "收集、开箱、解锁、解谜与对话。",
   "author": "AI",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "version": "1.0.0",
   "entry": "plugin.dll",
   "api": {

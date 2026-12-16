@@ -4,7 +4,7 @@
   "name": "移动",
   "description": "加速、飞行、穿墙、跳跃与坐骑。",
   "author": "AI",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "version": "1.0.0",
   "entry": "plugin.dll",
   "api": {

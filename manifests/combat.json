@@ -4,7 +4,7 @@
   "name": "战斗",
   "description": "一击、无敌、资源、攻速与保命。",
   "author": "AI",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "version": "1.0.0",
   "entry": "plugin.dll",
   "api": {

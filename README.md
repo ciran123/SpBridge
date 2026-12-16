@@ -37,13 +37,15 @@ lua/                 通用 Lua 模板
 manifests/           5 个分类插件清单
 tools/               构建与插件开关脚本
 docs/                用户/开发者/API/安全文档
-LICENSE              Apache-2.0
+LICENSE              AGPL-3.0-only
 NOTICE               第三方参考与致谢
 ```
 
 ## 快速开始
 
-`bin\SpBridgeLauncher.exe` 是参考 Cabbird 启动器交互设计的 GUI 外壳，双击即打开主页面：上方是“启动 / 设置”分段栏；启动页提供启动器目录、游戏目录、自动探测/自动打开界面开关、进程状态和事件日志；底部是“开始游戏并附加”和“一键注入”。点击主按钮后自动查找进程与运行时目录、注入并在进入游戏后打开插件页面。程序无 cmd 窗口，日志写入 exe 同目录 `SpBridgeLauncher.log`。详见 [docs/LAUNCHER.md](docs/LAUNCHER.md)。
+`bin\SpBridgeLauncher.exe` 直接参照 CabbirdLauncher 1.2.1 主界面绘制：浅色圆角窗口、标题栏、启动/设置分段栏、自动/启动器/直启模式分段、版本胶囊、路径卡片、三个开关、游戏进程状态，以及右下角“启动并附加”主按钮。点击主按钮后自动查找进程与运行时目录、注入并在进入游戏后打开插件页面；设置页提供等待时间、热键、编辑配置、一键注入与恢复默认。程序无 cmd 窗口，日志写入 exe 同目录 `SpBridgeLauncher.log`。详见 [docs/LAUNCHER.md](docs/LAUNCHER.md)。
+
+发布分发使用 `tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url]`）：生成 `dist\SpBridge-<版本>-windows-x64.zip`（启动器 + Backlane 运行时 + SpBridgeCore.dll + 5 个分类插件）、`SHA256SUMS.txt`，以及在线插件源 `dist\repo\pluginmaster.json` 与单插件 ZIP。
 
 普通用户也可以在兼容的插件平台中手动启用插件包；所有分类插件默认关闭。
 
@@ -53,6 +55,7 @@ NOTICE               第三方参考与致谢
 set BacklaneSDK_DIR=<path-to-sdk>
 tools\build.bat
 tools\build_launcher.bat
+tools\package_release.bat <backlane-stage-dir> [repo-base-url]
 ```
 
 详见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md) 与 [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)。
@@ -68,4 +71,4 @@ tools\build_launcher.bat
 
 ## 许可证
 
-本项目以 [Apache License 2.0](LICENSE) 分发。第三方参考与致谢见 [NOTICE](NOTICE)。
+本项目以 [GNU Affero General Public License v3.0 only](LICENSE) 分发。第三方参考、Cabbird 主界面设计来源与致谢见 [NOTICE](NOTICE)。

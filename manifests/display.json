@@ -4,7 +4,7 @@
   "name": "显示",
   "description": "视野、HUD 与人群显示。",
   "author": "AI",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "version": "1.0.0",
   "entry": "plugin.dll",
   "api": {

@@ -1,4 +1,6 @@
-// SpBridgeLauncher: Cabbird-style GUI shell with start-game and one-click inject flows.
+// SpBridgeLauncher: main window drawn with GDI+ following the CabbirdLauncher 1.2.1
+// main page layout (light theme, segmented mode bar, path cards, switches, process
+// overview and bottom-right launch button).
 #include <Windows.h>
 #include <windowsx.h>
 #include <objidl.h>
@@ -28,17 +30,23 @@ constexpr UINT WM_APP_DONE = WM_APP + 2;
 constexpr UINT_PTR IDT_REFRESH = 1;
 constexpr int ID_START = 1001;
 constexpr int ID_INJECT = 1002;
-constexpr int TITLE_HEIGHT = 68;
+constexpr int CAPTION_HEIGHT = 64;
+constexpr int CARD_TOP = 150;
+constexpr wchar_t kAppVersion[] = L"1.0.0";
 
 enum class Mode { Launch, Settings };
+
+enum class LaunchChoice { Auto = 0, Launcher = 1, Direct = 2 };
 
 enum class Hotspot {
     None,
     TabLaunch,
     TabSettings,
     Minimize,
-    Maximize,
     Close,
+    ChoiceAuto,
+    ChoiceLauncher,
+    ChoiceDirect,
     BrowseLauncher,
     BrowseGame,
     ToggleAuto,
@@ -60,6 +68,7 @@ struct Config {
     bool auto_detect = true;
     bool open_ui = true;
     bool close_after = false;
+    LaunchChoice choice = LaunchChoice::Auto;
     std::wstring target = L"TARGET_PROCESS.exe";
     std::wstring runtime = L".";
     std::wstring dll = L"Backlane.Core.dll";
@@ -77,8 +86,9 @@ struct Config {
 
 struct Layout {
     RECT tabs[2]{};
+    RECT choices[3]{};
+    RECT chip{};
     RECT minimize{};
-    RECT maximize{};
     RECT close{};
     RECT card{};
     RECT launcherBox{};
@@ -88,20 +98,16 @@ struct Layout {
     RECT toggleAuto{};
     RECT toggleOpenUi{};
     RECT toggleCloseAfter{};
-    RECT settingsToggleAuto{};
-    RECT settingsToggleOpenUi{};
-    RECT settingsToggleCloseAfter{};
     RECT refresh{};
-    RECT processPanel{};
-    RECT logPanel{};
     RECT primary{};
-    RECT inject{};
+    // Settings page
     RECT waitMinus{};
     RECT waitPlus{};
     RECT postMinus{};
     RECT postPlus{};
     RECT hotkey{};
     RECT openIni{};
+    RECT inject{};
     RECT reset{};
 };
 
@@ -135,7 +141,9 @@ POINT g_drag_cursor{};
 POINT g_drag_window{};
 std::wstring g_ini_path;
 std::wstring g_log_path;
-std::wstring g_last_status = L"准备就绪。点击“开始游戏并附加”或“一键注入”。";
+std::wstring g_last_status;
+bool g_status_is_error = false;
+bool g_status_is_success = false;
 std::vector<std::wstring> g_log_lines;
 ProcessState g_process;
 std::vector<WindowInfo> g_windows;
@@ -220,6 +228,11 @@ void PostStatus(const std::wstring& text) {
 
 void HandleStatus(const std::wstring& text) {
     g_last_status = text;
+    g_status_is_error = text.find(L"失败") != std::wstring::npos ||
+                        text.find(L"未找到") != std::wstring::npos ||
+                        text.find(L"未发现") != std::wstring::npos;
+    g_status_is_success = text.find(L"成功") != std::wstring::npos ||
+                          text.find(L"已发送") != std::wstring::npos;
     g_log_lines.push_back(text);
     if (g_log_lines.size() > 200) {
         g_log_lines.erase(g_log_lines.begin(), g_log_lines.end() - 200);
@@ -541,6 +554,10 @@ Config LoadConfig() {
     c.auto_detect = IniInt(L"AutoDetect", 1) != 0;
     c.open_ui = IniInt(L"OpenPluginUI", 1) != 0;
     c.close_after = IniInt(L"CloseAfterAttach", 0) != 0;
+    const std::wstring mode = IniString(L"LaunchMode", L"auto");
+    if (mode == L"launcher") c.choice = LaunchChoice::Launcher;
+    else if (mode == L"direct") c.choice = LaunchChoice::Direct;
+    else c.choice = LaunchChoice::Auto;
     c.target = IniString(L"TargetProcess", L"TARGET_PROCESS.exe");
     c.runtime = ResolvePath(IniString(L"RuntimeRoot", L"."), base);
     c.dll = ResolvePath(IniString(L"RuntimeDll", L"Backlane.Core.dll"), c.runtime);
@@ -700,7 +717,11 @@ DWORD WINAPI Worker(LPVOID param) {
     if (pid != 0) PostStatus(L"已发现进程: " + name + L" pid=" + std::to_wstring(pid));
 
     if (mode == ID_START) {
-        if (pid == 0 && !c.launcher.empty()) {
+        const bool want_launcher = c.choice == LaunchChoice::Launcher ||
+                                   (c.choice == LaunchChoice::Auto && !c.launcher.empty());
+        const bool want_game = c.choice == LaunchChoice::Direct ||
+                               (c.choice == LaunchChoice::Auto && c.launcher.empty() && !c.game.empty());
+        if (pid == 0 && want_launcher && !c.launcher.empty()) {
             const DWORD launcher_pid = StartProcess(c.launcher, c.launcher_args);
             for (int i = 0; i < 15 && launcher_pid != 0 && i < 15; ++i) {
                 Sleep(500);
@@ -719,7 +740,7 @@ DWORD WINAPI Worker(LPVOID param) {
                 pid = FindPidQuiet(c, &name);
             }
         }
-        if (pid == 0 && !c.game.empty()) {
+        if (pid == 0 && want_game && !c.game.empty()) {
             StartProcess(c.game, L"");
             for (int i = 0; i < c.wait_seconds && pid == 0; ++i) {
                 Sleep(1000);
@@ -762,6 +783,10 @@ void RefreshStatus(bool refresh_dll = false) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Drawing helpers
+// ---------------------------------------------------------------------------------------------
+
 void AddRoundRect(GraphicsPath& path, const RectF& r, REAL radius) {
     radius = std::min(radius, std::min(r.Width, r.Height) / 2.0f);
     path.AddArc(r.X, r.Y, radius * 2.0f, radius * 2.0f, 180.0f, 90.0f);
@@ -783,13 +808,21 @@ void FillRoundRect(Graphics& g, const RectF& r, Brush* brush, Color border,
     }
 }
 
-void DrawLabel(Graphics& g, const std::wstring& text, const RectF& r, REAL size, Color color,
+FontFamily& UiFamily() {
+    static FontFamily primary(L"Microsoft YaHei UI");
+    static FontFamily fallback(L"Microsoft YaHei");
+    return primary.IsAvailable() ? primary : fallback;
+}
+
+FontFamily& IconFamily() {
+    static FontFamily family(L"Segoe MDL2 Assets");
+    return family;
+}
+
+void DrawText(Graphics& g, const std::wstring& text, const RectF& r, REAL size, Color color,
               bool bold = false, StringAlignment halign = StringAlignmentNear,
               StringAlignment valign = StringAlignmentCenter, bool ellipsis = false) {
-    FontFamily primary_family(L"Microsoft YaHei UI");
-    FontFamily fallback_family(L"Microsoft YaHei");
-    FontFamily* family = primary_family.IsAvailable() ? &primary_family : &fallback_family;
-    Font font(family, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel);
+    Font font(&UiFamily(), size, bold ? FontStyleBold : FontStyleRegular, UnitPixel);
     StringFormat sf;
     sf.SetAlignment(halign);
     sf.SetLineAlignment(valign);
@@ -799,323 +832,435 @@ void DrawLabel(Graphics& g, const std::wstring& text, const RectF& r, REAL size,
     g.DrawString(text.c_str(), -1, &font, r, &sf, &brush);
 }
 
+void DrawIconGlyph(Graphics& g, wchar_t glyph, const RectF& r, REAL size, Color color) {
+    Font font(&IconFamily(), size, FontStyleRegular, UnitPixel);
+    StringFormat sf;
+    sf.SetAlignment(StringAlignmentCenter);
+    sf.SetLineAlignment(StringAlignmentCenter);
+    sf.SetFormatFlags(StringFormatFlagsNoWrap);
+    SolidBrush brush(color);
+    const std::wstring text(1, glyph);
+    g.DrawString(text.c_str(), -1, &font, r, &sf, &brush);
+}
+
 bool IsHot(Hotspot id) { return g_hover == id; }
 bool IsPressed(Hotspot id) { return g_pressed == id && g_hover == id; }
 bool Enabled(Hotspot id) {
     if (!g_busy) return true;
-    return id == Hotspot::Close || id == Hotspot::Minimize || id == Hotspot::Maximize;
+    return id == Hotspot::Close || id == Hotspot::Minimize || id == Hotspot::TabLaunch ||
+           id == Hotspot::TabSettings;
 }
 
-void DrawButton(Graphics& g, Hotspot id, const RECT& rc, const std::wstring& text,
-                bool primary = false, bool compact = false) {
+// Light "glass chip" button used for icon buttons and secondary actions.
+void DrawChip(Graphics& g, Hotspot id, const RECT& rc, bool selected = false,
+              REAL radius = 12.0f) {
     const RectF r = ToRectF(rc);
     const bool enabled = Enabled(id);
     const bool hot = IsHot(id) && enabled;
     const bool down = IsPressed(id) && enabled;
-    Color fill = primary ? Color(255, 245, 198, 107) : Color(255, 32, 48, 76);
-    Color border = primary ? Color(255, 255, 220, 140) : Color(255, 60, 82, 120);
+    Color fill = selected ? Color(255, 230, 237, 248) : Color(255, 247, 250, 253);
+    Color border = selected ? Color(255, 216, 227, 244) : Color(255, 227, 232, 239);
     if (hot) {
-        fill = primary ? Color(255, 255, 215, 130) : Color(255, 44, 64, 100);
-        border = Color(255, 126, 169, 226);
+        fill = selected ? Color(255, 222, 232, 247) : Color(255, 238, 244, 252);
+        border = Color(255, 203, 216, 236);
     }
-    if (down) fill = primary ? Color(255, 224, 174, 82) : Color(255, 26, 40, 66);
+    if (down) fill = selected ? Color(255, 212, 224, 243) : Color(255, 228, 236, 248);
     if (!enabled) {
-        fill = Color(255, 35, 45, 62);
-        border = Color(255, 50, 60, 78);
+        fill = Color(255, 244, 246, 249);
+        border = Color(255, 233, 236, 241);
     }
-    LinearGradientBrush brush(r, fill, primary ? Color(255, 226, 163, 72) : fill,
-                              LinearGradientModeVertical);
-    FillRoundRect(g, r, &brush, border, compact ? 10.0f : 14.0f);
-    DrawLabel(g, text, r, compact ? 12.0f : 15.0f,
-             enabled ? (primary ? Color(255, 28, 32, 42) : Color(255, 232, 240, 255))
-                     : Color(255, 128, 140, 158),
-             true, StringAlignmentCenter);
+    SolidBrush brush(fill);
+    FillRoundRect(g, r, &brush, border, radius);
 }
 
-void DrawToggle(Graphics& g, const RECT& rc, bool value) {
+void DrawFolderButton(Graphics& g, Hotspot id, const RECT& rc) {
+    DrawChip(g, id, rc, false, 12.0f);
+    DrawIconGlyph(g, L'\uE838', ToRectF(rc), 17.0f, Color(255, 60, 68, 80));
+}
+
+void DrawIconButton(Graphics& g, Hotspot id, const RECT& rc, wchar_t glyph) {
+    DrawChip(g, id, rc, false, 12.0f);
+    DrawIconGlyph(g, glyph, ToRectF(rc), 16.0f, Color(255, 48, 56, 70));
+}
+
+void DrawTextButton(Graphics& g, Hotspot id, const RECT& rc, const std::wstring& text,
+                    REAL radius = 14.0f) {
+    DrawChip(g, id, rc, false, radius);
+    const bool enabled = Enabled(id);
+    DrawText(g, text, ToRectF(rc), 13.0f,
+             enabled ? Color(255, 44, 52, 66) : Color(255, 160, 170, 184), true,
+             StringAlignmentCenter);
+}
+
+void DrawPrimaryButton(Graphics& g, Hotspot id, const RECT& rc, const std::wstring& text,
+                       bool play_icon) {
     const RectF r = ToRectF(rc);
-    const Color track = value ? Color(255, 81, 151, 226) : Color(255, 53, 66, 88);
+    const bool enabled = Enabled(id);
+    const bool hot = IsHot(id) && enabled;
+    const bool down = IsPressed(id) && enabled;
+    Color top = Color(255, 91, 140, 233);
+    Color bottom = Color(255, 62, 110, 218);
+    if (hot) {
+        top = Color(255, 104, 152, 240);
+        bottom = Color(255, 72, 120, 226);
+    }
+    if (down) {
+        top = Color(255, 70, 116, 210);
+        bottom = Color(255, 52, 96, 198);
+    }
+    if (!enabled) {
+        top = Color(255, 168, 190, 236);
+        bottom = Color(255, 148, 174, 228);
+    }
+    const REAL radius = r.Height / 2.0f;
+    GraphicsPath path;
+    AddRoundRect(path, r, radius);
+    // Soft shadow under the pill.
+    GraphicsPath shadow_path;
+    AddRoundRect(shadow_path, RectF(r.X, r.Y + 3.0f, r.Width, r.Height), radius);
+    SolidBrush shadow(Color(28, 60, 110, 210));
+    g.FillPath(&shadow, &shadow_path);
+    LinearGradientBrush brush(r, top, bottom, LinearGradientModeVertical);
+    g.FillPath(&brush, &path);
+    Pen border(Color(255, 186, 208, 246), 1.0f);
+    g.DrawPath(&border, &path);
+
+    const Color ink(255, 255, 255, 255);
+    if (play_icon) {
+        const REAL cy = r.Y + r.Height / 2.0f;
+        Font font(&UiFamily(), 15.0f, FontStyleBold, UnitPixel);
+        StringFormat sf;
+        sf.SetFormatFlags(StringFormatFlagsNoWrap);
+        RectF measured;
+        g.MeasureString(text.c_str(), -1, &font, RectF(0, 0, 1000, 100), &sf, &measured);
+        const REAL gap = 10.0f;
+        const REAL icon_w = 12.0f;
+        const REAL total = icon_w + gap + measured.Width;
+        const REAL start_x = r.X + (r.Width - total) / 2.0f;
+        PointF triangle[] = {
+            PointF(start_x, cy - 7.0f),
+            PointF(start_x, cy + 7.0f),
+            PointF(start_x + icon_w, cy),
+        };
+        Pen pen(ink, 2.0f);
+        pen.SetLineJoin(LineJoinRound);
+        g.DrawPolygon(&pen, triangle, 3);
+        SolidBrush text_brush(ink);
+        g.DrawString(text.c_str(), -1, &font,
+                     PointF(start_x + icon_w + gap, cy - measured.Height / 2.0f), &text_brush);
+    } else {
+        DrawText(g, text, r, 15.0f, ink, true, StringAlignmentCenter);
+    }
+}
+
+void DrawSwitch(Graphics& g, const RECT& rc, bool value, bool enabled) {
+    const RectF r = ToRectF(rc);
+    const Color track = value ? (enabled ? Color(255, 36, 99, 219) : Color(255, 148, 178, 236))
+                              : Color(255, 226, 230, 235);
     SolidBrush brush(track);
-    FillRoundRect(g, r, &brush, Color(255, 88, 110, 145), r.Height / 2.0f);
+    FillRoundRect(g, r, &brush, value ? Color(255, 30, 88, 202) : Color(255, 213, 218, 225),
+                  r.Height / 2.0f);
     const REAL diameter = r.Height - 6.0f;
     const REAL x = value ? r.GetRight() - diameter - 3.0f : r.X + 3.0f;
-    SolidBrush knob(Color(255, 245, 249, 255));
+    // Knob shadow + knob.
+    SolidBrush shadow(Color(32, 0, 0, 0));
+    g.FillEllipse(&shadow, x, r.Y + 4.0f, diameter, diameter);
+    SolidBrush knob(Color(255, 255, 255, 255));
     g.FillEllipse(&knob, x, r.Y + 3.0f, diameter, diameter);
 }
 
-void DrawTitleBar(Graphics& g, int width) {
+void DrawBackground(Graphics& g, int width, int height) {
+    LinearGradientBrush brush(RectF(0, 0, static_cast<REAL>(width), static_cast<REAL>(height)),
+                              Color(255, 248, 249, 251), Color(255, 240, 245, 250),
+                              LinearGradientModeVertical);
+    g.FillRectangle(&brush, RectF(0, 0, static_cast<REAL>(width), static_cast<REAL>(height)));
+}
+
+void DrawTitleBar(Graphics& g) {
     if (g_icon != nullptr) {
         HDC hdc = g.GetHDC();
-        DrawIconEx(hdc, 22, 14, g_icon, 40, 40, 0, nullptr, DI_NORMAL);
+        DrawIconEx(hdc, 12, 8, g_icon, 48, 48, 0, nullptr, DI_NORMAL);
         g.ReleaseHDC(hdc);
     }
-    DrawLabel(g, L"SpBridge 启动器", RectF(74, 10, 280, 30), 20.0f,
-             Color(255, 236, 244, 255), true);
-    DrawLabel(g, L"本地辅助 · 危险项目请短时限制性使用", RectF(74, 38, 420, 20), 11.0f,
-             Color(255, 154, 172, 199));
+    DrawText(g, L"SpBridgeLauncher", RectF(72, 8, 360, 48), 23.0f, Color(255, 26, 29, 34), true,
+             StringAlignmentNear, StringAlignmentCenter);
 
-    struct TitleButton {
-        Hotspot id;
-        RECT rc;
-        wchar_t glyph;
-    };
-    const TitleButton buttons[] = {
-        {Hotspot::Minimize, g_layout.minimize, L'-'},
-        {Hotspot::Maximize, g_layout.maximize, L'□'},
-        {Hotspot::Close, g_layout.close, L'×'},
-    };
-    for (const auto& b : buttons) {
-        const RectF r = ToRectF(b.rc);
-        Color fill = IsHot(b.id) ? Color(255, 45, 60, 86) : Color(255, 28, 40, 62);
-        if (b.id == Hotspot::Close && IsHot(b.id)) fill = Color(255, 184, 70, 70);
-        SolidBrush brush(fill);
-        FillRoundRect(g, r, &brush, Color(255, 63, 79, 106), 9.0f);
-        DrawLabel(g, std::wstring(1, b.glyph), r, 16.0f, Color(255, 222, 232, 246), true,
-                 StringAlignmentCenter);
+    // Minimize
+    {
+        const RectF r = ToRectF(g_layout.minimize);
+        const REAL cx = r.X + r.Width / 2.0f;
+        const REAL cy = r.Y + r.Height / 2.0f + 2.0f;
+        Pen pen(IsHot(Hotspot::Minimize) ? Color(255, 47, 95, 191) : Color(255, 34, 38, 46), 2.0f);
+        g.DrawLine(&pen, PointF(cx - 8.0f, cy), PointF(cx + 8.0f, cy));
     }
-    Pen line(Color(255, 48, 66, 92), 1.0f);
-    g.DrawLine(&line, PointF(0, static_cast<REAL>(TITLE_HEIGHT - 1)),
-               PointF(static_cast<REAL>(width), static_cast<REAL>(TITLE_HEIGHT - 1)));
-    LinearGradientBrush accent(RectF(0, 0, 130, 3), Color(255, 245, 198, 107),
-                               Color(0, 245, 198, 107), LinearGradientModeHorizontal);
-    g.FillRectangle(&accent, RectF(0, 0, 130, 3));
+    // Close
+    {
+        const RectF r = ToRectF(g_layout.close);
+        const REAL cx = r.X + r.Width / 2.0f;
+        const REAL cy = r.Y + r.Height / 2.0f + 2.0f;
+        const REAL d = 7.5f;
+        Pen pen(IsHot(Hotspot::Close) ? Color(255, 200, 50, 50) : Color(255, 34, 38, 46), 2.0f);
+        g.DrawLine(&pen, PointF(cx - d, cy - d), PointF(cx + d, cy + d));
+        g.DrawLine(&pen, PointF(cx + d, cy - d), PointF(cx - d, cy + d));
+    }
 }
 
-void DrawTabs(Graphics& g) {
-    const RectF track(RectF(24, 82, 232, 48));
-    SolidBrush track_brush(Color(255, 23, 35, 56));
-    FillRoundRect(g, track, &track_brush, Color(255, 45, 62, 88), 14.0f);
-    const wchar_t* labels[] = {L"启动", L"设置"};
-    const Mode modes[] = {Mode::Launch, Mode::Settings};
-    const Hotspot ids[] = {Hotspot::TabLaunch, Hotspot::TabSettings};
-    for (int i = 0; i < 2; ++i) {
-        const bool selected = g_mode == modes[i];
-        Color fill = selected ? Color(255, 245, 198, 107) : Color(0, 0, 0, 0);
-        if (!selected && IsHot(ids[i])) fill = Color(255, 42, 58, 84);
-        SolidBrush brush(fill);
-        if (selected) {
-            FillRoundRect(g, ToRectF(g_layout.tabs[i]), &brush,
-                          Color(255, 255, 220, 140), 11.0f);
-        } else {
-            g.FillRectangle(&brush, ToRectF(g_layout.tabs[i]));
+void DrawSegmented(Graphics& g, const RECT& track_rc, const wchar_t* const* labels,
+                   const Hotspot* ids, int count, int selected) {
+    const RectF track = ToRectF(track_rc);
+    SolidBrush track_brush(Color(255, 238, 242, 247));
+    FillRoundRect(g, track, &track_brush, Color(255, 229, 234, 241), 17.0f);
+    const REAL inset = 5.0f;
+    const REAL cell_w = (track.Width - inset * 2.0f) / static_cast<REAL>(count);
+    for (int i = 0; i < count; ++i) {
+        RectF cell(track.X + inset + cell_w * i, track.Y + inset, cell_w, track.Height - inset * 2.0f);
+        const bool is_selected = i == selected;
+        const bool hot = IsHot(ids[i]) && Enabled(ids[i]);
+        if (is_selected) {
+            SolidBrush pill(Color(255, 230, 237, 248));
+            FillRoundRect(g, cell, &pill, Color(255, 216, 227, 244), 13.0f);
+        } else if (hot) {
+            SolidBrush hover(Color(255, 233, 238, 245));
+            FillRoundRect(g, cell, &hover, Color(255, 225, 232, 241), 13.0f);
         }
-        DrawLabel(g, labels[i], ToRectF(g_layout.tabs[i]), 14.0f,
-                 selected ? Color(255, 30, 34, 44) : Color(255, 182, 199, 222),
-                 true, StringAlignmentCenter);
+        const Color ink = is_selected ? Color(255, 47, 95, 191) : Color(255, 75, 85, 99);
+        DrawText(g, labels[i], cell, 14.0f, ink, is_selected, StringAlignmentCenter);
     }
-    const bool running = g_busy;
-    const RectF badge(272, 92, 112, 30);
-    SolidBrush badge_brush(Color(255, 24, 36, 56));
-    FillRoundRect(g, badge, &badge_brush, Color(255, 48, 66, 92), 15.0f);
-    SolidBrush dot(Color(255, running ? 245 : 85, running ? 198 : 214, running ? 107 : 160));
-    g.FillEllipse(&dot, 286, 102, 10, 10);
-    DrawLabel(g, running ? L"执行中" : L"就绪", RectF(302, 93, 76, 28), 12.0f,
-             Color(255, 206, 220, 238), false, StringAlignmentCenter);
 }
 
-void DrawCard(Graphics& g, int width, int height) {
+void DrawModeBar(Graphics& g) {
+    const wchar_t* tab_labels[] = {L"启动", L"设置"};
+    const Hotspot tab_ids[] = {Hotspot::TabLaunch, Hotspot::TabSettings};
+    DrawSegmented(g, g_layout.tabs[0], tab_labels, tab_ids, 2,
+                  g_mode == Mode::Launch ? 0 : 1);
+
+    // The second segmented control mirrors the reference client selector; here it
+    // chooses how the launcher starts the game.
+    const wchar_t* choice_labels[] = {L"自动", L"启动器", L"直启"};
+    const Hotspot choice_ids[] = {Hotspot::ChoiceAuto, Hotspot::ChoiceLauncher,
+                                  Hotspot::ChoiceDirect};
+    DrawSegmented(g, g_layout.choices[0], choice_labels, choice_ids, 3,
+                  static_cast<int>(g_config.choice));
+
+    // Orange version pill (same shape/position as the reference update chip).
+    const RectF chip = ToRectF(g_layout.chip);
+    SolidBrush chip_brush(Color(255, 245, 172, 65));
+    FillRoundRect(g, chip, &chip_brush, Color(255, 236, 158, 46), chip.Height / 2.0f);
+    DrawText(g, std::wstring(L"v") + kAppVersion, chip, 13.0f, Color(255, 255, 255, 255), true,
+             StringAlignmentCenter);
+}
+
+void DrawCard(Graphics& g) {
     const RectF r = ToRectF(g_layout.card);
-    LinearGradientBrush brush(r, Color(255, 24, 36, 58), Color(255, 18, 29, 48),
+    // Layered soft shadow.
+    for (int i = 3; i >= 1; --i) {
+        GraphicsPath shadow_path;
+        const REAL grow = static_cast<REAL>(i) * 2.0f;
+        AddRoundRect(shadow_path, RectF(r.X - grow * 0.4f, r.Y + grow, r.Width + grow * 0.8f,
+                                        r.Height + grow),
+                     20.0f + grow);
+        SolidBrush shadow(Color(10, 30, 50, 90));
+        g.FillPath(&shadow, &shadow_path);
+    }
+    LinearGradientBrush brush(r, Color(255, 247, 250, 253), Color(255, 242, 246, 251),
                               LinearGradientModeVertical);
-    FillRoundRect(g, r, &brush, Color(255, 46, 64, 92), 18.0f);
+    FillRoundRect(g, r, &brush, Color(255, 227, 232, 238), 20.0f);
+}
+
+void DrawSectionLabel(Graphics& g, const std::wstring& text, int x, int y) {
+    DrawText(g, text, RectF(static_cast<REAL>(x), static_cast<REAL>(y), 400.0f, 20.0f), 13.0f,
+             Color(255, 55, 65, 81), true);
 }
 
 void DrawPathRow(Graphics& g, const std::wstring& label, const std::wstring& value,
                  const RECT& box, const RECT& browse, Hotspot browse_id,
-                 const std::wstring& placeholder) {
-    const RectF label_r(box.left, box.top - 24, box.right - box.left, 20);
-    DrawLabel(g, label, label_r, 12.0f, Color(255, 166, 186, 214), true);
-    SolidBrush box_brush(Color(255, 12, 21, 37));
-    FillRoundRect(g, ToRectF(box), &box_brush, Color(255, 43, 61, 87), 11.0f);
-    const std::wstring shown = value.empty() ? placeholder : value;
-    DrawLabel(g, shown, RectF(box.left + 14, box.top, box.right - box.left - 28, box.bottom - box.top),
-             12.0f, value.empty() ? Color(255, 120, 139, 165) : Color(255, 226, 236, 250),
-             false, StringAlignmentNear, StringAlignmentCenter, true);
-    DrawButton(g, browse_id, browse, L"选择", false, true);
+                 const std::wstring& placeholder, int label_y) {
+    DrawSectionLabel(g, label, box.left, label_y);
+    const RectF r = ToRectF(box);
+    SolidBrush fill(Color(255, 229, 233, 238));
+    FillRoundRect(g, r, &fill, Color(255, 219, 224, 231), 13.0f);
+    const bool empty = value.empty();
+    DrawText(g, empty ? placeholder : value,
+             RectF(r.X + 16.0f, r.Y, r.Width - 32.0f, r.Height), 13.5f,
+             empty ? Color(255, 107, 118, 136) : Color(255, 31, 35, 41), false,
+             StringAlignmentNear, StringAlignmentCenter, true);
+    DrawFolderButton(g, browse_id, browse);
 }
 
-void DrawToggleRow(Graphics& g, const std::wstring& label, Hotspot id, bool value, int y,
-                   int left, int right) {
-    const RectF text_r(static_cast<REAL>(left), static_cast<REAL>(y),
-                       static_cast<REAL>(right - left - 90), 34.0f);
-    DrawLabel(g, label, text_r, 13.0f, Color(255, 220, 232, 248));
-    RECT toggle = Rect(right - 68, y + 4, 56, 26);
-    DrawToggle(g, toggle, value);
-}
-
-void DrawNumberRow(Graphics& g, const std::wstring& label, int value, const RECT& minus,
-                   const RECT& plus, int y, int left, int right, Hotspot minus_id,
-                   Hotspot plus_id) {
-    DrawLabel(g, label, RectF(left, y, right - left - 210, 34), 13.0f,
-             Color(255, 220, 232, 248));
-    DrawButton(g, minus_id, minus, L"-", false, true);
-    DrawButton(g, plus_id, plus, L"+", false, true);
-    DrawLabel(g, std::to_wstring(value),
-             RectF(minus.right + 6, y, plus.left - minus.right - 12, 34), 13.0f,
-             Color(255, 245, 198, 107), true, StringAlignmentCenter);
+void DrawToggleRow(Graphics& g, const std::wstring& label, const RECT& toggle_rc, bool value,
+                   int y, int left) {
+    DrawText(g, label, RectF(static_cast<REAL>(left), static_cast<REAL>(y), 520.0f, 36.0f),
+             13.5f, Color(255, 55, 65, 81), false);
+    DrawSwitch(g, toggle_rc, value, !g_busy);
 }
 
 void DrawLaunchMode(Graphics& g) {
-    const int cx = g_layout.card.left + 28;
-    const int right = g_layout.card.right - 28;
-    int y = g_layout.card.top + 30;
-    DrawPathRow(g, L"启动器", g_config.launcher, g_layout.launcherBox, g_layout.browseLauncher,
-                Hotspot::BrowseLauncher, L"未选择（可留空，直接启动游戏）");
-    y += 84;
+    const int left = g_layout.card.left + 20;
+    const int right = g_layout.card.right - 20;
+    const int label_x = left;
+
+    DrawPathRow(g, L"启动器目录", g_config.launcher, g_layout.launcherBox,
+                g_layout.browseLauncher, Hotspot::BrowseLauncher,
+                L"未选择（可留空，直接启动游戏）", g_layout.card.top + 14);
     DrawPathRow(g, L"游戏目录", g_config.game, g_layout.gameBox, g_layout.browseGame,
-                Hotspot::BrowseGame, L"未选择（使用自动探测）");
-    y += 84;
-    Pen separator(Color(255, 50, 68, 96), 1.0f);
-    g.DrawLine(&separator, PointF(cx, y), PointF(right, y));
-    y += 12;
-    DrawToggleRow(g, L"自动探测游戏进程", Hotspot::ToggleAuto, g_config.auto_detect, y, cx, right);
-    y += 38;
-    DrawToggleRow(g, L"注入后自动打开插件界面", Hotspot::ToggleOpenUi, g_config.open_ui, y, cx, right);
-    y += 38;
-    DrawToggleRow(g, L"完成后关闭启动器", Hotspot::ToggleCloseAfter, g_config.close_after, y, cx, right);
-    y += 46;
+                Hotspot::BrowseGame, L"未选择（使用自动探测）", g_layout.card.top + 102);
 
-    const RectF process = ToRectF(g_layout.processPanel);
-    SolidBrush panel(Color(255, 13, 22, 39));
-    FillRoundRect(g, process, &panel, Color(255, 42, 60, 86), 12.0f);
-    DrawLabel(g, L"进程状态", RectF(process.X + 16, process.Y + 10, 90, 20), 12.0f,
-             Color(255, 166, 186, 214), true);
-    DrawButton(g, Hotspot::Refresh, g_layout.refresh, L"刷新", false, true);
-    const bool found = g_process.pid != 0;
-    SolidBrush status_dot(found ? Color(255, 85, 214, 160) : Color(255, 245, 198, 107));
-    g.FillEllipse(&status_dot, process.X + 16, process.Y + 38, 9.0f, 9.0f);
+    const int row1 = g_layout.card.top + 196;
+    DrawToggleRow(g, L"自动探测游戏进程", g_layout.toggleAuto, g_config.auto_detect, row1, left);
+    DrawToggleRow(g, L"注入后自动打开插件界面", g_layout.toggleOpenUi, g_config.open_ui,
+                  row1 + 48, left);
+    DrawToggleRow(g, L"完成后关闭启动器", g_layout.toggleCloseAfter, g_config.close_after,
+                  row1 + 96, left);
+
+    // Divider
+    const int divider_y = row1 + 160;
+    Pen separator(Color(255, 220, 225, 231), 1.0f);
+    g.DrawLine(&separator, PointF(static_cast<REAL>(left), static_cast<REAL>(divider_y)),
+               PointF(static_cast<REAL>(right), static_cast<REAL>(divider_y)));
+
+    // Process overview
+    const int process_y = divider_y + 34;
+    DrawText(g, L"游戏进程", RectF(static_cast<REAL>(label_x), static_cast<REAL>(process_y), 200.0f, 20.0f),
+             13.0f, Color(255, 31, 41, 55), true);
     std::wstring status;
-    if (g_busy) status = g_last_status;
-    else if (found) {
-        status = L"已发现 " + g_process.name + L" · PID " + std::to_wstring(g_process.pid);
+    Color status_ink(255, 107, 114, 128);
+    if (g_busy) {
+        status = g_last_status;
+        status_ink = Color(255, 47, 95, 191);
+    } else if (g_process.pid != 0) {
+        status = L"已发现 " + g_process.name + L"（PID " + std::to_wstring(g_process.pid) + L"）";
+        status_ink = Color(255, 31, 41, 55);
+    } else if (g_status_is_error && !g_last_status.empty()) {
+        status = g_last_status;
+        status_ink = Color(255, 190, 50, 50);
+    } else if (g_status_is_success && !g_last_status.empty()) {
+        status = g_last_status;
+        status_ink = Color(255, 31, 120, 80);
     } else {
-        status = L"未发现游戏进程 · 开始游戏或打开游戏后点击一键注入";
+        status = L"未找到正在运行的游戏进程";
+        status_ink = Color(255, 107, 114, 128);
     }
-    DrawLabel(g, status,
-             RectF(process.X + 32, process.Y + 32, process.Width - 140, 22), 12.0f,
-             found ? Color(255, 226, 240, 250) : Color(255, 198, 173, 118),
-             false, StringAlignmentNear, StringAlignmentCenter, true);
-    const std::wstring dll = g_process.dll.empty() ? L"运行时未找到" : L"运行时 " + g_process.dll;
-    DrawLabel(g, dll, RectF(process.X + 16, process.Y + 56, process.Width - 110, 18), 11.0f,
-             Color(255, 142, 162, 190), false, StringAlignmentNear, StringAlignmentCenter, true);
+    DrawText(g, status,
+             RectF(static_cast<REAL>(label_x), static_cast<REAL>(process_y + 28),
+                   static_cast<REAL>(right - left - 70), 24.0f),
+             13.0f, status_ink, false, StringAlignmentNear, StringAlignmentCenter, true);
+    DrawIconButton(g, Hotspot::Refresh, g_layout.refresh, L'\uE72C');
 
-    const RectF log = ToRectF(g_layout.logPanel);
-    SolidBrush log_brush(Color(255, 10, 17, 31));
-    FillRoundRect(g, log, &log_brush, Color(255, 36, 52, 76), 10.0f);
-    const size_t count = std::min<size_t>(3, g_log_lines.size());
-    for (size_t i = 0; i < count; ++i) {
-        const auto& line = g_log_lines[g_log_lines.size() - count + i];
-        DrawLabel(g, line,
-                 RectF(log.X + 12, log.Y + 6 + i * 18, log.Width - 24, 18), 10.5f,
-                 i + 1 == count ? Color(255, 196, 214, 238) : Color(255, 108, 129, 157),
-                 false, StringAlignmentNear, StringAlignmentCenter, true);
-    }
+    DrawPrimaryButton(g, Hotspot::Primary, g_layout.primary, L"启动并附加", true);
+}
 
-    DrawButton(g, Hotspot::Primary, g_layout.primary, L"开始游戏并附加", true);
-    DrawButton(g, Hotspot::Inject, g_layout.inject, L"一键注入", false, true);
+void DrawNumberRow(Graphics& g, const std::wstring& label, int value, const RECT& minus,
+                   const RECT& plus, int y, int left, Hotspot minus_id, Hotspot plus_id) {
+    DrawText(g, label, RectF(static_cast<REAL>(left), static_cast<REAL>(y), 420.0f, 36.0f), 13.5f,
+             Color(255, 55, 65, 81));
+    DrawTextButton(g, minus_id, minus, L"−", 12.0f);
+    DrawTextButton(g, plus_id, plus, L"+", 12.0f);
+    DrawText(g, std::to_wstring(value),
+             RectF(static_cast<REAL>(minus.right), static_cast<REAL>(y),
+                   static_cast<REAL>(plus.left - minus.right), 36.0f),
+             13.5f, Color(255, 47, 95, 191), true, StringAlignmentCenter);
 }
 
 void DrawSettingsMode(Graphics& g) {
-    const int cx = g_layout.card.left + 28;
-    const int right = g_layout.card.right - 28;
-    const int title_y = g_layout.card.top + 24;
-    DrawLabel(g, L"启动设置", RectF(cx, title_y, right - cx, 24), 14.0f,
-             Color(255, 245, 198, 107), true);
-    const int row1 = title_y + 34;
-    const int row2 = row1 + 48;
-    const int row3 = row2 + 48;
-    const int row4 = row3 + 48;
-    const int row5 = row4 + 48;
-    const int row6 = row5 + 48;
-    const int row7 = row6 + 48;
-    DrawToggleRow(g, L"自动探测游戏进程", Hotspot::ToggleAuto, g_config.auto_detect, row1, cx, right);
-    DrawToggleRow(g, L"注入后自动打开插件界面", Hotspot::ToggleOpenUi, g_config.open_ui, row2, cx, right);
-    DrawToggleRow(g, L"完成后关闭启动器", Hotspot::ToggleCloseAfter, g_config.close_after, row3, cx, right);
-    DrawNumberRow(g, L"等待游戏加载（秒）", g_config.wait_seconds, g_layout.waitMinus,
-                  g_layout.waitPlus, row4, cx, right, Hotspot::WaitMinus, Hotspot::WaitPlus);
-    DrawNumberRow(g, L"注入后等待（秒）", g_config.post_seconds, g_layout.postMinus,
-                  g_layout.postPlus, row5, cx, right, Hotspot::PostMinus, Hotspot::PostPlus);
-    DrawLabel(g, L"插件界面热键", RectF(cx, row6, right - cx - 200, 34), 13.0f,
-             Color(255, 220, 232, 248));
-    const std::wstring hotkey = g_capture_hotkey ? L"请按键…" : L"热键 " + HotkeyName(g_config.toggle);
-    DrawButton(g, Hotspot::Hotkey, g_layout.hotkey, hotkey, false, true);
-    DrawLabel(g, L"启动器路径 / 进程关键词", RectF(cx, row7, right - cx - 200, 34), 13.0f,
-             Color(255, 220, 232, 248));
-    DrawButton(g, Hotspot::OpenIni, g_layout.openIni, L"编辑配置文件", false, true);
-    DrawButton(g, Hotspot::Reset, g_layout.reset, L"恢复默认设置", false, true);
+    const int left = g_layout.card.left + 20;
+    const int right = g_layout.card.right - 20;
+    const int top = g_layout.card.top + 16;
 
-    const RectF notice(static_cast<REAL>(cx), static_cast<REAL>(g_layout.card.bottom - 66),
-                       static_cast<REAL>(right - cx), 46.0f);
-    SolidBrush notice_brush(Color(255, 52, 30, 36));
-    FillRoundRect(g, notice, &notice_brush, Color(255, 128, 70, 70), 10.0f);
-    DrawLabel(g, L"危险项目：容易封号；高危功能未完全测试，请短时限制性使用。",
-             RectF(notice.X + 14, notice.Y, notice.Width - 28, notice.Height), 11.5f,
-             Color(255, 255, 174, 174));
+    DrawText(g, L"启动设置", RectF(static_cast<REAL>(left), static_cast<REAL>(top), 200.0f, 22.0f),
+             14.0f, Color(255, 47, 95, 191), true);
+
+    int y = top + 34;
+    DrawToggleRow(g, L"自动探测游戏进程", g_layout.toggleAuto, g_config.auto_detect, y, left);
+    y += 46;
+    DrawToggleRow(g, L"注入后自动打开插件界面", g_layout.toggleOpenUi, g_config.open_ui, y, left);
+    y += 46;
+    DrawToggleRow(g, L"完成后关闭启动器", g_layout.toggleCloseAfter, g_config.close_after, y, left);
+    y += 48;
+
+    DrawNumberRow(g, L"等待游戏加载（秒）", g_config.wait_seconds, g_layout.waitMinus,
+                  g_layout.waitPlus, y, left, Hotspot::WaitMinus, Hotspot::WaitPlus);
+    y += 46;
+    DrawNumberRow(g, L"注入后等待（秒）", g_config.post_seconds, g_layout.postMinus,
+                  g_layout.postPlus, y, left, Hotspot::PostMinus, Hotspot::PostPlus);
+    y += 46;
+
+    DrawText(g, L"插件界面热键", RectF(static_cast<REAL>(left), static_cast<REAL>(y), 420.0f, 38.0f),
+             13.5f, Color(255, 55, 65, 81));
+    DrawTextButton(g, Hotspot::Hotkey, g_layout.hotkey,
+                   g_capture_hotkey ? L"请按键…" : L"热键  " + HotkeyName(g_config.toggle), 12.0f);
+    y += 46;
+
+    DrawText(g, L"启动器路径 / 进程关键词", RectF(static_cast<REAL>(left), static_cast<REAL>(y), 420.0f, 38.0f),
+             13.5f, Color(255, 55, 65, 81));
+    DrawTextButton(g, Hotspot::OpenIni, g_layout.openIni, L"编辑配置文件", 12.0f);
+    y += 46;
+
+    DrawTextButton(g, Hotspot::Reset, g_layout.reset, L"恢复默认设置", 12.0f);
+    DrawTextButton(g, Hotspot::Inject, g_layout.inject, L"一键注入", 12.0f);
+
+    // Bottom danger notice.
+    const RectF notice(static_cast<REAL>(left), static_cast<REAL>(g_layout.card.bottom - 62),
+                       static_cast<REAL>(right - left), 42.0f);
+    SolidBrush notice_brush(Color(255, 255, 241, 241));
+    FillRoundRect(g, notice, &notice_brush, Color(255, 243, 194, 194), 10.0f);
+    DrawText(g, L"危险项目：容易封号；高危功能未完全测试，请短时限制性使用。",
+             RectF(notice.X + 14.0f, notice.Y, notice.Width - 28.0f, notice.Height), 12.0f,
+             Color(255, 180, 35, 35));
 }
 
 void ComputeLayout(int width, int height) {
     g_layout = Layout{};
-    g_layout.minimize = Rect(width - 116, 16, 32, 32);
-    g_layout.maximize = Rect(width - 78, 16, 32, 32);
-    g_layout.close = Rect(width - 40, 16, 32, 32);
-    g_layout.tabs[0] = Rect(30, 86, 108, 38);
-    g_layout.tabs[1] = Rect(142, 86, 108, 38);
-    g_layout.card = Rect(24, 142, width - 48, height - 166);
+    g_layout.minimize = Rect(width - 100, 0, 50, CAPTION_HEIGHT);
+    g_layout.close = Rect(width - 50, 0, 50, CAPTION_HEIGHT);
 
-    const int cx = g_layout.card.left + 28;
-    const int right = g_layout.card.right - 28;
-    const int cw = right - cx;
+    g_layout.tabs[0] = Rect(19, 73, 202, 54);
+    g_layout.tabs[1] = g_layout.tabs[0];
+    g_layout.choices[0] = Rect(233, 73, 230, 54);
+    g_layout.choices[1] = g_layout.choices[0];
+    g_layout.choices[2] = g_layout.choices[0];
+    g_layout.chip = Rect(475, 81, 112, 38);
 
-    // Launch page: y tracks the label line, while path boxes sit 24px below it.
-    int y = g_layout.card.top + 30;
-    g_layout.launcherBox = Rect(cx, y + 24, cw, 44);
-    g_layout.browseLauncher = Rect(right - 92, y + 28, 84, 36);
-    y += 84;
-    g_layout.gameBox = Rect(cx, y + 24, cw, 44);
-    g_layout.browseGame = Rect(right - 92, y + 28, 84, 36);
-    y += 84;
-    y += 12;
-    g_layout.toggleAuto = Rect(right - 68, y + 4, 56, 26);
-    y += 38;
-    g_layout.toggleOpenUi = Rect(right - 68, y + 4, 56, 26);
-    y += 38;
-    g_layout.toggleCloseAfter = Rect(right - 68, y + 4, 56, 26);
-    y += 46;
-    g_layout.processPanel = Rect(cx, y, cw, 82);
-    g_layout.refresh = Rect(right - 92, y + 12, 76, 32);
-    const int action_y = g_layout.card.bottom - 74;
-    const int log_h = std::max(36, action_y - (y + 94) - 12);
-    g_layout.logPanel = Rect(cx, y + 94, cw, log_h);
-    g_layout.primary = Rect(right - 260, action_y, 250, 52);
-    g_layout.inject = Rect(right - 370, action_y + 6, 100, 40);
+    g_layout.card = Rect(15, CARD_TOP, width - 30, height - CARD_TOP - 14);
 
-    // Settings page rows share the same spacing as DrawSettingsMode.
-    const int row1 = g_layout.card.top + 58;
-    const int row2 = row1 + 48;
-    const int row3 = row2 + 48;
-    const int row4 = row3 + 48;
-    const int row5 = row4 + 48;
-    const int row6 = row5 + 48;
-    const int row7 = row6 + 48;
-    const int row8 = row7 + 48;
-    g_layout.settingsToggleAuto = Rect(right - 68, row1 + 4, 56, 26);
-    g_layout.settingsToggleOpenUi = Rect(right - 68, row2 + 4, 56, 26);
-    g_layout.settingsToggleCloseAfter = Rect(right - 68, row3 + 4, 56, 26);
-    g_layout.waitMinus = Rect(right - 164, row4 + 10, 32, 34);
-    g_layout.waitPlus = Rect(right - 44, row4 + 10, 32, 34);
-    g_layout.postMinus = Rect(right - 164, row5 + 10, 32, 34);
-    g_layout.postPlus = Rect(right - 44, row5 + 10, 32, 34);
-    g_layout.hotkey = Rect(right - 180, row6, 168, 34);
-    g_layout.openIni = Rect(right - 180, row7, 168, 34);
-    g_layout.reset = Rect(cx, row8, 168, 34);
+    const int left = g_layout.card.left + 20;
+    const int right = g_layout.card.right - 20;
+
+    // Launch page
+    g_layout.launcherBox = Rect(left, CARD_TOP + 50, right - left - 56, 32);
+    g_layout.browseLauncher = Rect(right - 38, CARD_TOP + 47, 38, 38);
+    g_layout.gameBox = Rect(left, CARD_TOP + 138, right - left - 56, 32);
+    g_layout.browseGame = Rect(right - 38, CARD_TOP + 135, 38, 38);
+
+    const int row1 = CARD_TOP + 196;
+    g_layout.toggleAuto = Rect(right - 52, row1 + 3, 52, 28);
+    g_layout.toggleOpenUi = Rect(right - 52, row1 + 51, 52, 28);
+    g_layout.toggleCloseAfter = Rect(right - 52, row1 + 99, 52, 28);
+
+    const int divider_y = row1 + 160;
+    g_layout.refresh = Rect(right - 38, divider_y + 38, 38, 38);
+    g_layout.primary = Rect(width - 21 - 240, height - 39 - 61, 240, 61);
+
+    // Settings page (rows start at sy, 46px apart; number rows at sy+140 and sy+186)
+    const int top = CARD_TOP + 16;
+    const int sy = top + 34;
+    g_layout.waitMinus = Rect(right - 156, sy + 140, 38, 38);
+    g_layout.waitPlus = Rect(right - 38, sy + 140, 38, 38);
+    g_layout.postMinus = Rect(right - 156, sy + 186, 38, 38);
+    g_layout.postPlus = Rect(right - 38, sy + 186, 38, 38);
+    g_layout.hotkey = Rect(right - 168, sy + 232, 168, 38);
+    g_layout.openIni = Rect(right - 168, sy + 278, 168, 38);
+    g_layout.reset = Rect(left, sy + 324, 168, 38);
+    g_layout.inject = Rect(left + 180, sy + 324, 120, 38);
 
     g_hotspots.clear();
     auto add = [](Hotspot id, const RECT& r) { g_hotspots.emplace_back(id, r); };
-    add(Hotspot::TabLaunch, g_layout.tabs[0]);
-    add(Hotspot::TabSettings, g_layout.tabs[1]);
     add(Hotspot::Minimize, g_layout.minimize);
-    add(Hotspot::Maximize, g_layout.maximize);
     add(Hotspot::Close, g_layout.close);
+    add(Hotspot::TabLaunch, Rect(24, 78, 96, 44));
+    add(Hotspot::TabSettings, Rect(120, 78, 96, 44));
+    add(Hotspot::ChoiceAuto, Rect(238, 78, 73, 44));
+    add(Hotspot::ChoiceLauncher, Rect(311, 78, 73, 44));
+    add(Hotspot::ChoiceDirect, Rect(385, 78, 73, 44));
     if (g_mode == Mode::Launch) {
         add(Hotspot::BrowseLauncher, g_layout.browseLauncher);
         add(Hotspot::BrowseGame, g_layout.browseGame);
@@ -1124,11 +1269,17 @@ void ComputeLayout(int width, int height) {
         add(Hotspot::ToggleCloseAfter, g_layout.toggleCloseAfter);
         add(Hotspot::Refresh, g_layout.refresh);
         add(Hotspot::Primary, g_layout.primary);
-        add(Hotspot::Inject, g_layout.inject);
     } else {
-        add(Hotspot::ToggleAuto, g_layout.settingsToggleAuto);
-        add(Hotspot::ToggleOpenUi, g_layout.settingsToggleOpenUi);
-        add(Hotspot::ToggleCloseAfter, g_layout.settingsToggleCloseAfter);
+        // Settings page reuses the same toggle hit areas, laid out on its own rows.
+        RECT sToggleAuto = Rect(right - 52, sy + 3, 52, 28);
+        RECT sToggleOpenUi = Rect(right - 52, sy + 49, 52, 28);
+        RECT sToggleCloseAfter = Rect(right - 52, sy + 95, 52, 28);
+        g_layout.toggleAuto = sToggleAuto;
+        g_layout.toggleOpenUi = sToggleOpenUi;
+        g_layout.toggleCloseAfter = sToggleCloseAfter;
+        add(Hotspot::ToggleAuto, sToggleAuto);
+        add(Hotspot::ToggleOpenUi, sToggleOpenUi);
+        add(Hotspot::ToggleCloseAfter, sToggleCloseAfter);
         add(Hotspot::WaitMinus, g_layout.waitMinus);
         add(Hotspot::WaitPlus, g_layout.waitPlus);
         add(Hotspot::PostMinus, g_layout.postMinus);
@@ -1136,6 +1287,7 @@ void ComputeLayout(int width, int height) {
         add(Hotspot::Hotkey, g_layout.hotkey);
         add(Hotspot::OpenIni, g_layout.openIni);
         add(Hotspot::Reset, g_layout.reset);
+        add(Hotspot::Inject, g_layout.inject);
     }
 }
 
@@ -1180,10 +1332,19 @@ void StartWorker(int mode) {
     if (g_busy) return;
     g_capture_hotkey = false;
     g_busy = true;
-    PostStatus(mode == ID_START ? L"=== 开始游戏并附加 ===" : L"=== 一键注入 ===");
+    g_status_is_error = false;
+    g_status_is_success = false;
+    PostStatus(mode == ID_START ? L"=== 启动并附加 ===" : L"=== 一键注入 ===");
     if (g_hwnd != nullptr) InvalidateRect(g_hwnd, nullptr, FALSE);
     CreateThread(nullptr, 0, Worker, reinterpret_cast<LPVOID>(static_cast<INT_PTR>(mode)),
                  0, nullptr);
+}
+
+void SetChoice(LaunchChoice choice) {
+    g_config.choice = choice;
+    const wchar_t* value = choice == LaunchChoice::Launcher ? L"launcher"
+                          : choice == LaunchChoice::Direct ? L"direct" : L"auto";
+    WriteIniString(L"LaunchMode", value);
 }
 
 void Activate(Hotspot id) {
@@ -1201,12 +1362,18 @@ void Activate(Hotspot id) {
         case Hotspot::Minimize:
             ShowWindow(g_hwnd, SW_MINIMIZE);
             return;
-        case Hotspot::Maximize:
-            ShowWindow(g_hwnd, IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE);
-            return;
         case Hotspot::Close:
             PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
             return;
+        case Hotspot::ChoiceAuto:
+            SetChoice(LaunchChoice::Auto);
+            break;
+        case Hotspot::ChoiceLauncher:
+            SetChoice(LaunchChoice::Launcher);
+            break;
+        case Hotspot::ChoiceDirect:
+            SetChoice(LaunchChoice::Direct);
+            break;
         case Hotspot::BrowseLauncher: {
             std::wstring path;
             if (PickFile(g_hwnd, L"选择官方启动器", false, path)) {
@@ -1282,6 +1449,7 @@ void Activate(Hotspot id) {
             g_config.wait_seconds = 30;
             g_config.post_seconds = 8;
             g_config.toggle = 0x2D;
+            SetChoice(LaunchChoice::Auto);
             WriteIniBool(L"AutoDetect", true);
             WriteIniBool(L"OpenPluginUI", true);
             WriteIniBool(L"CloseAfterAttach", false);
@@ -1309,12 +1477,10 @@ void Paint(HWND hwnd) {
     Graphics g(hdc);
     g.SetSmoothingMode(SmoothingModeHighQuality);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    LinearGradientBrush background(RectF(0, 0, width, height), Color(255, 10, 17, 30),
-                                   Color(255, 16, 26, 44), LinearGradientModeVertical);
-    g.FillRectangle(&background, RectF(0, 0, width, height));
-    DrawTitleBar(g, width);
-    DrawTabs(g);
-    DrawCard(g, width, height);
+    DrawBackground(g, width, height);
+    DrawTitleBar(g);
+    DrawModeBar(g);
+    DrawCard(g);
     if (g_mode == Mode::Launch) DrawLaunchMode(g);
     else DrawSettingsMode(g);
     EndPaint(hwnd, &ps);
@@ -1326,7 +1492,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             g_hwnd = hwnd;
             SetTimer(hwnd, IDT_REFRESH, 1000, nullptr);
             RefreshStatus(true);
-            HandleStatus(g_last_status);
             return 0;
         case WM_ERASEBKGND:
             return 1;
@@ -1345,8 +1510,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         }
         case WM_GETMINMAXINFO: {
             auto* mm = reinterpret_cast<MINMAXINFO*>(lparam);
-            mm->ptMinTrackSize.x = 880;
-            mm->ptMinTrackSize.y = 700;
+            mm->ptMinTrackSize.x = 1100;
+            mm->ptMinTrackSize.y = 760;
             return 0;
         }
         case WM_TIMER:
@@ -1405,7 +1570,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             const Hotspot hit = HitTest(p);
             if (hit != Hotspot::None) {
                 g_pressed = hit;
-            } else if (p.y < TITLE_HEIGHT && !IsZoomed(hwnd)) {
+            } else if (p.y < CAPTION_HEIGHT && !IsZoomed(hwnd)) {
                 g_dragging = true;
                 GetCursorPos(&g_drag_cursor);
                 RECT wr{};
@@ -1427,7 +1592,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         }
         case WM_LBUTTONDBLCLK: {
             POINT p{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-            if (p.y < TITLE_HEIGHT && HitTest(p) == Hotspot::None) {
+            if (p.y < CAPTION_HEIGHT && HitTest(p) == Hotspot::None) {
                 ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
             }
             return 0;
@@ -1469,7 +1634,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     InitPaths();
     ParseCommandLine();
-    Log(L"GUI launcher start (Cabbird-style shell)");
+    Log(L"GUI launcher start (Cabbird-style main page)");
 
     GdiplusStartupInput gdiplus_input;
     GdiplusStartup(&g_gdiplus_token, &gdiplus_input, nullptr);
@@ -1488,12 +1653,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     wc.lpszClassName = L"SpBridgeLauncherShell";
     RegisterClassW(&wc);
 
-    const int width = 920;
-    const int height = 720;
+    const int width = 1266;
+    const int height = 846;
     const int x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
     const int y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
     HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW, L"SpBridgeLauncherShell",
-                                L"SpBridge Launcher",
+                                L"SpBridgeLauncher",
                                 WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                 x, y, width, height, nullptr, nullptr, hInstance, nullptr);
     if (hwnd == nullptr) {
