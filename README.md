@@ -43,9 +43,9 @@ NOTICE               第三方参考与致谢
 
 ## 快速开始
 
-`bin\SpBridgeLauncher.exe` 直接参照 CabbirdLauncher 1.2.1 主界面绘制：浅色圆角窗口、标题栏、启动/设置分段栏、自动/启动器/直启模式分段、版本胶囊、路径卡片、三个开关、游戏进程状态，以及右下角“启动并附加”主按钮。点击主按钮后自动查找进程与运行时目录、注入并在进入游戏后打开插件页面；设置页提供等待时间、热键、编辑配置、一键注入与恢复默认。程序无 cmd 窗口，日志写入 exe 同目录 `SpBridgeLauncher.log`。详见 [docs/LAUNCHER.md](docs/LAUNCHER.md)。
+`bin\GameHelper.exe` 直接参照 CabbirdLauncher 1.2.1 主界面绘制：浅色圆角窗口、标题栏、启动/设置分段栏、自动/启动器/直启模式分段、版本胶囊、路径卡片、三个开关、游戏进程状态，以及右下角“启动并附加”主按钮。点击主按钮后按官方启动链启动游戏、自动查找进程与运行时目录、注入并在进入游戏后打开插件页面；设置页提供等待时间、热键、编辑配置、一键注入与恢复默认。程序无 cmd 窗口，默认不写日志（`EnableLog=1` 时写入同目录 `GameHelper.log`）。详见 [docs/LAUNCHER.md](docs/LAUNCHER.md)。
 
-发布分发使用 `tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url]`）：生成 `dist\SpBridge-<版本>-windows-x64.zip`（启动器 + Backlane 运行时 + SpBridgeCore.dll + 5 个分类插件）、`SHA256SUMS.txt`，以及在线插件源 `dist\repo\pluginmaster.json` 与单插件 ZIP。
+发布分发使用 `tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url]`）：生成 `dist\SpBridge-<版本>-windows-x64.zip`（`GameHelper.exe` + `runtime\` 运行时 + SpBridgeCore.dll + 5 个分类插件 + `runtime-loader.exe`）、`SHA256SUMS.txt`，以及在线插件源 `dist\repo\pluginmaster.json` 与单插件 ZIP。发布包内使用中性命名（`GameHelper.exe`、`runtime\`、`runtime-loader.exe`、`combat` 等插件目录）。
 
 普通用户也可以在兼容的插件平台中手动启用插件包；所有分类插件默认关闭。
 

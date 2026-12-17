@@ -1,7 +1,7 @@
 @echo off
 setlocal
-rem Builds SpBridgeLauncher.exe with MSVC x64.
-rem The output is bin\SpBridgeLauncher.exe.
+rem Builds GameHelper.exe with MSVC x64.
+rem The output is bin\GameHelper.exe.
 
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
 
@@ -19,13 +19,13 @@ if not exist "%ROOT%\build\launcher" mkdir "%ROOT%\build\launcher"
 rc /nologo /fo "%ROOT%\build\launcher\app.res" "%ROOT%\launcher\app.rc"
 if errorlevel 1 exit /b 1
 
-if not exist "%ROOT%\bin\SpBridgeLauncher.ini" copy /y "%ROOT%\SpBridgeLauncher.ini" "%ROOT%\bin\SpBridgeLauncher.ini" >nul
+if not exist "%ROOT%\bin\GameHelper.ini" copy /y "%ROOT%\GameHelper.ini" "%ROOT%\bin\GameHelper.ini" >nul
 
 cl /nologo /utf-8 /EHsc /O2 /W4 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
-  /Fo:"%ROOT%\build\launcher\\" /Fe:"%ROOT%\bin\SpBridgeLauncher.exe" ^
+  /Fo:"%ROOT%\build\launcher\\" /Fe:"%ROOT%\bin\GameHelper.exe" ^
   "%ROOT%\launcher\main.cpp" ^
   "%ROOT%\build\launcher\app.res" ^
   /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib uuid.lib gdiplus.lib
 
 if errorlevel 1 exit /b 1
-echo built %ROOT%\bin\SpBridgeLauncher.exe
+echo built %ROOT%\bin\GameHelper.exe

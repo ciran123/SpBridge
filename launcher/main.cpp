@@ -1,4 +1,4 @@
-// SpBridgeLauncher: main window drawn with GDI+ following the CabbirdLauncher 1.2.1
+// GameHelper: main window drawn with GDI+ following the CabbirdLauncher 1.2.1
 // main page layout (light theme, segmented mode bar, path cards, switches, process
 // overview and bottom-right launch button).
 #include <Windows.h>
@@ -79,9 +79,12 @@ struct Config {
     std::wstring launcher_args;
     int click_x = -1;
     int click_y = -1;
+    double click_ratio_x = -1.0;
+    double click_ratio_y = -1.0;
     int search_depth = 2;
     int wait_seconds = 30;
     int post_seconds = 8;
+    int start_timeout = 180;
     unsigned int toggle = 0x2D;
     std::vector<std::wstring> keywords;
 };
@@ -140,7 +143,7 @@ bool g_no_elevate = false;
 bool g_show_error = false;
 bool g_from_elevation = false;
 bool g_tracking_mouse = false;
-bool g_log_enabled = true;
+bool g_log_enabled = false;
 bool g_attached = false;
 int g_auto_action = 0;
 bool g_dragging = false;
@@ -200,8 +203,8 @@ std::wstring Quote(const std::wstring& text) {
 }
 
 void InitPaths() {
-    g_ini_path = Join(ExeDir(), L"SpBridgeLauncher.ini");
-    g_log_path = Join(ExeDir(), L"SpBridgeLauncher.log");
+    g_ini_path = Join(ExeDir(), L"GameHelper.ini");
+    g_log_path = Join(ExeDir(), L"GameHelper.log");
 }
 
 void Log(const std::wstring& text) {
@@ -332,6 +335,15 @@ std::wstring IniString(const wchar_t* key, const wchar_t* fallback) {
 int IniInt(const wchar_t* key, int fallback) {
     return static_cast<int>(GetPrivateProfileIntW(L"General", key, fallback,
                                                   g_ini_path.c_str()));
+}
+
+double IniDouble(const wchar_t* key, double fallback) {
+    const std::wstring value = IniString(key, L"");
+    if (value.empty()) return fallback;
+    wchar_t* end = nullptr;
+    const double parsed = wcstod(value.c_str(), &end);
+    if (end == value.c_str()) return fallback;
+    return parsed;
 }
 
 unsigned int IniHex(const wchar_t* key, unsigned int fallback) {
@@ -470,22 +482,50 @@ struct WindowSearch {
     HWND hwnd{};
 };
 
-BOOL CALLBACK EnumWindowsForPid(HWND hwnd, LPARAM lparam) {
+BOOL CALLBACK EnumOverlayWindows(HWND hwnd, LPARAM lparam) {
     auto* search = reinterpret_cast<WindowSearch*>(lparam);
-    if (!IsWindowVisible(hwnd)) return TRUE;
     DWORD pid = 0;
     GetWindowThreadProcessId(hwnd, &pid);
-    if (pid == search->pid) {
+    if (pid != search->pid) return TRUE;
+    wchar_t cls[256]{};
+    if (GetClassNameW(hwnd, cls, static_cast<int>(std::size(cls))) == 0) return TRUE;
+    const std::wstring name(cls);
+    const std::wstring suffix = L"PluginPlatformWindow";
+    if (name.size() >= suffix.size() &&
+        name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
         search->hwnd = hwnd;
         return FALSE;
     }
     return TRUE;
 }
 
-HWND FindAnyWindow(DWORD pid) {
+HWND FindOverlayWindow(DWORD pid) {
     WindowSearch search{pid, nullptr};
-    EnumWindows(EnumWindowsForPid, reinterpret_cast<LPARAM>(&search));
+    EnumWindows(EnumOverlayWindows, reinterpret_cast<LPARAM>(&search));
     return search.hwnd;
+}
+
+BOOL CALLBACK EnumLauncherWindows(HWND hwnd, LPARAM lparam) {
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    wchar_t title[256]{};
+    if (GetWindowTextW(hwnd, title, static_cast<int>(std::size(title))) == 0) return TRUE;
+    if (wcsstr(title, L"白银之城") == nullptr) return TRUE;
+    wchar_t cls[128]{};
+    GetClassNameW(hwnd, cls, static_cast<int>(std::size(cls)));
+    if (wcsncmp(cls, L"Qt", 2) != 0) return TRUE;
+    RECT rc{};
+    GetWindowRect(hwnd, &rc);
+    if (rc.right - rc.left <= 500) return TRUE;
+    *reinterpret_cast<HWND*>(lparam) = hwnd;
+    return FALSE;
+}
+
+// The official launcher may be started by a small bootstrap process, so the
+// visible Qt window is located by title instead of by launcher pid.
+HWND FindLauncherWindow() {
+    HWND found = nullptr;
+    EnumWindows(EnumLauncherWindows, reinterpret_cast<LPARAM>(&found));
+    return found;
 }
 
 HWND FindGameWindow(DWORD pid) {
@@ -547,7 +587,7 @@ bool FindFileInTree(const std::wstring& root, const std::wstring& filename,
 
 std::wstring FindDllUnder(const std::wstring& root, int depth) {
     if (root.empty()) return L"";
-    const std::wstring dirs[] = {root, Join(root, L"Backlane"), Join(root, L"runtime")};
+    const std::wstring dirs[] = {root, Join(root, L"runtime")};
     for (const auto& dir : dirs) {
         std::wstring found;
         if (FindFileInTree(dir, L"Backlane.Core.dll", depth, found)) return found;
@@ -659,10 +699,10 @@ void ResolveDllQuiet(Config& c) {
 Config LoadConfig() {
     Config c;
     const std::wstring base = ExeDir();
-    g_log_enabled = IniInt(L"EnableLog", 1) != 0;
+    g_log_enabled = IniInt(L"EnableLog", 0) != 0;
     c.auto_detect = IniInt(L"AutoDetect", 1) != 0;
     c.open_ui = IniInt(L"OpenPluginUI", 1) != 0;
-    c.close_after = IniInt(L"CloseAfterAttach", 0) != 0;
+    c.close_after = IniInt(L"CloseAfterAttach", 1) != 0;
     const std::wstring mode = IniString(L"LaunchMode", L"auto");
     if (mode == L"launcher") c.choice = LaunchChoice::Launcher;
     else if (mode == L"direct") c.choice = LaunchChoice::Direct;
@@ -675,9 +715,12 @@ Config LoadConfig() {
     c.launcher_args = IniString(L"LauncherArgs", L"");
     c.click_x = IniInt(L"LauncherClickX", -1);
     c.click_y = IniInt(L"LauncherClickY", -1);
+    c.click_ratio_x = IniDouble(L"LauncherClickRatioX", -1.0);
+    c.click_ratio_y = IniDouble(L"LauncherClickRatioY", -1.0);
     c.search_depth = IniInt(L"RuntimeSearchDepth", 2);
     c.wait_seconds = IniInt(L"LoadWaitSeconds", 30);
     c.post_seconds = IniInt(L"PostInjectSeconds", 8);
+    c.start_timeout = IniInt(L"StartTimeoutSeconds", 180);
     c.toggle = IniHex(L"ToggleKey", 0x2D);
     c.keywords = Split(IniString(L"ProcessKeywords", L"Client,Shipping,Win64"), L',');
     return c;
@@ -692,8 +735,9 @@ DWORD StartProcess(const std::wstring& path, const std::wstring& args) {
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
+    const std::wstring workdir = ParentDir(path);
     const BOOL ok = CreateProcessW(nullptr, buffer.data(), nullptr, nullptr, FALSE,
-                                   0, nullptr, nullptr, &si, &pi);
+                                   0, nullptr, workdir.c_str(), &si, &pi);
     if (!ok) {
         PostStatus(L"启动失败（错误码 " + std::to_wstring(GetLastError()) + L"）: " + path);
         return 0;
@@ -705,23 +749,31 @@ DWORD StartProcess(const std::wstring& path, const std::wstring& args) {
     return pid;
 }
 
-void SendKey(unsigned int vk) {
-    INPUT input{};
-    input.type = INPUT_KEYBOARD;
-    input.ki.wVk = static_cast<WORD>(vk);
-    SendInput(1, &input, sizeof(input));
+// Posts a key press directly to the overlay host window instead of injecting a
+// system-wide synthetic key event. The overlay records WM_KEYDOWN/WM_KEYUP in its
+// window procedure, so no SendInput/keybd_event trace is produced.
+void PostKeyToWindow(HWND window, unsigned int vk) {
+    if (window == nullptr) return;
+    const LPARAM scan = static_cast<LPARAM>(MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xFF);
+    const LPARAM down = 1 | (scan << 16);
+    const LPARAM up = 1 | (scan << 16) | (1LL << 30) | (1LL << 31);
+    PostMessageW(window, WM_KEYDOWN, static_cast<WPARAM>(vk), down);
     std::this_thread::sleep_for(std::chrono::milliseconds(80));
-    input.ki.dwFlags = KEYEVENTF_KEYUP;
-    SendInput(1, &input, sizeof(input));
+    PostMessageW(window, WM_KEYUP, static_cast<WPARAM>(vk), up);
+}
+
+void ClickScreen(int x, int y) {
+    SetCursorPos(x, y);
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
 }
 
 void ClickClient(HWND hwnd, int x, int y) {
     POINT origin{0, 0};
     ClientToScreen(hwnd, &origin);
-    SetCursorPos(origin.x + x, origin.y + y);
-    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(60));
-    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+    ClickScreen(origin.x + x, origin.y + y);
 }
 
 std::wstring WidenUtf8(const std::string& text) {
@@ -738,10 +790,10 @@ std::wstring FindInjector(const std::wstring& dll) {
     const std::wstring exe_dir = ExeDir();
     const std::wstring dll_dir = ParentDir(dll);
     const std::wstring candidates[] = {
-        Join(exe_dir, L"backlane-inject.exe"),
-        Join(ParentDir(exe_dir), L"backlane-inject.exe"),
-        Join(dll_dir, L"backlane-inject.exe"),
-        Join(ParentDir(dll_dir), L"backlane-inject.exe"),
+        Join(exe_dir, L"runtime-loader.exe"),
+        Join(ParentDir(exe_dir), L"runtime-loader.exe"),
+        Join(dll_dir, L"runtime-loader.exe"),
+        Join(ParentDir(dll_dir), L"runtime-loader.exe"),
     };
     for (const auto& candidate : candidates) {
         if (FileExists(candidate)) return candidate;
@@ -812,16 +864,16 @@ bool RunAndCapture(const std::wstring& exe, const std::wstring& args, std::strin
     return !timed_out;
 }
 
-// Runs the bundled manual-map injector (backlane-inject.exe). ACE blocks plain
+// Runs the bundled manual-map loader (runtime-loader.exe). ACE blocks plain
 // VirtualAllocEx + CreateRemoteThread injection, while manual mapping works.
 bool InjectWithTool(DWORD pid, const std::wstring& dll, const std::wstring& injector,
                     std::wstring& detail) {
     const std::wstring dll_dir = ParentDir(dll);
     const std::wstring injector_dir = ParentDir(injector);
-    // Keep the injector command line minimal when it can resolve Backlane.Core.dll
-    // relative to itself (no paths or "Backlane" strings exposed in the child command line).
+    // Keep the loader command line minimal when it can resolve the core DLL
+    // relative to itself (no paths exposed in the child command line).
     const bool default_core_matches =
-        _wcsicmp(dll.c_str(), Join(Join(injector_dir, L"Backlane"), L"Backlane.Core.dll").c_str()) == 0 ||
+        _wcsicmp(dll.c_str(), Join(Join(injector_dir, L"runtime"), L"Backlane.Core.dll").c_str()) == 0 ||
         _wcsicmp(dll.c_str(), Join(injector_dir, L"Backlane.Core.dll").c_str()) == 0;
     std::wstring args = L"--pid " + std::to_wstring(pid) + L" --delivery hijack --timeout 60";
     if (!default_core_matches) {
@@ -832,7 +884,7 @@ bool InjectWithTool(DWORD pid, const std::wstring& dll, const std::wstring& inje
     std::string raw;
     DWORD exit_code = 1;
     if (!RunAndCapture(injector, args, raw, exit_code, 90000)) {
-        detail = L"backlane-inject.exe 执行失败或超时";
+        detail = L"runtime-loader.exe 执行失败或超时";
         return false;
     }
     const std::wstring text = WidenUtf8(raw);
@@ -865,7 +917,7 @@ bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring& detail) {
         Log(L"使用注入器: " + injector);
         return InjectWithTool(pid, dll, injector, detail);
     }
-    Log(L"未找到 backlane-inject.exe，回退到 LoadLibrary 注入");
+    Log(L"未找到 runtime-loader.exe，回退到 LoadLibrary 注入");
     HANDLE proc = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION |
                               PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ,
                               FALSE, pid);
@@ -938,7 +990,7 @@ bool InjectAndOpen(DWORD pid, const Config& c, int load_seconds, int post_second
             message += L"（若游戏刚启动，请等其完全进入后再点“一键注入”，或增大“等待游戏加载”秒数）";
         }
         PostStatus(message);
-        if (g_show_error) MessageBoxW(nullptr, detail.c_str(), L"SpBridge", MB_ICONERROR);
+        if (g_show_error) MessageBoxW(nullptr, detail.c_str(), L"GameHelper", MB_ICONERROR);
         return false;
     }
     PostStatus(L"注入成功: " + detail);
@@ -954,8 +1006,22 @@ bool InjectAndOpen(DWORD pid, const Config& c, int load_seconds, int post_second
     }
     SetForegroundWindow(window);
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
-    SendKey(c.toggle);
-    PostStatus(L"已发送打开界面热键。");
+    // The overlay host window lives in the game process and records WM_KEYDOWN in
+    // its own window procedure. Posting the key there toggles the menu without
+    // generating a global synthetic input event.
+    HWND overlay = nullptr;
+    for (int attempt = 0; attempt < 20 && overlay == nullptr; ++attempt) {
+        overlay = FindOverlayWindow(pid);
+        if (overlay == nullptr) std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
+    if (overlay != nullptr) {
+        SetForegroundWindow(window);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        PostKeyToWindow(overlay, c.toggle);
+        PostStatus(L"已发送打开界面热键。");
+    } else {
+        PostStatus(L"未找到界面窗口，请在游戏内按热键打开界面。");
+    }
     return true;
 }
 
@@ -992,25 +1058,43 @@ DWORD WINAPI Worker(LPVOID param) {
         const bool want_game = c.choice == LaunchChoice::Direct ||
                                (c.choice == LaunchChoice::Auto && c.launcher.empty() && !c.game.empty());
         if (want_launcher && !c.launcher.empty()) {
-            const DWORD launcher_pid = StartProcess(c.launcher, c.launcher_args);
-            if (launcher_pid == 0) {
-                PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
-                return 0;
-            }
-            for (int i = 0; i < 15 && launcher_pid != 0 && i < 15; ++i) {
-                Sleep(500);
-                if (FindAnyWindow(launcher_pid) != nullptr) break;
-            }
-            if (c.click_x >= 0 && c.click_y >= 0) {
-                HWND launcher_window = FindAnyWindow(launcher_pid);
-                if (launcher_window != nullptr) {
-                    SetForegroundWindow(launcher_window);
-                    ClickClient(launcher_window, c.click_x, c.click_y);
-                    PostStatus(L"已点击启动器“开始游戏”。");
+            HWND launcher_window = FindLauncherWindow();
+            if (launcher_window == nullptr) {
+                const DWORD launcher_pid = StartProcess(c.launcher, c.launcher_args);
+                if (launcher_pid == 0) {
+                    PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
+                    return 0;
                 }
+                PostStatus(L"等待启动器窗口出现...");
+                for (int i = 0; i < 180 && launcher_window == nullptr; ++i) {
+                    Sleep(500);
+                    launcher_window = FindLauncherWindow();
+                }
+            } else {
+                PostStatus(L"已发现正在运行的启动器窗口。");
             }
-            PostStatus(L"等待游戏进程出现（最多 " + std::to_wstring(c.wait_seconds) + L" 秒）...");
-            pid = WaitForTarget(c, c.wait_seconds, name);
+            const bool has_ratio = c.click_ratio_x > 0.0 && c.click_ratio_y > 0.0;
+            const bool has_point = c.click_x >= 0 && c.click_y >= 0;
+            if (launcher_window != nullptr && (has_ratio || has_point)) {
+                ShowWindow(launcher_window, SW_RESTORE);
+                SetForegroundWindow(launcher_window);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+                if (has_ratio) {
+                    RECT rc{};
+                    GetWindowRect(launcher_window, &rc);
+                    const int w = rc.right - rc.left;
+                    const int h = rc.bottom - rc.top;
+                    ClickScreen(rc.left + static_cast<int>(w * c.click_ratio_x),
+                                rc.top + static_cast<int>(h * c.click_ratio_y));
+                } else {
+                    ClickClient(launcher_window, c.click_x, c.click_y);
+                }
+                PostStatus(L"已点击启动器“开始游戏”。");
+            } else if (launcher_window == nullptr) {
+                PostStatus(L"未找到启动器窗口，继续等待游戏进程...");
+            }
+            PostStatus(L"等待游戏进程出现（最多 " + std::to_wstring(c.start_timeout) + L" 秒）...");
+            pid = WaitForTarget(c, c.start_timeout, name);
             if (pid == 0) {
                 PostStatus(L"等待超时：已启动启动器，但未发现游戏进程。");
                 PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
@@ -1028,8 +1112,8 @@ DWORD WINAPI Worker(LPVOID param) {
                 PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
                 return 0;
             }
-            PostStatus(L"等待游戏进程出现（最多 " + std::to_wstring(c.wait_seconds) + L" 秒）...");
-            pid = WaitForTarget(c, c.wait_seconds, name);
+            PostStatus(L"等待游戏进程出现（最多 " + std::to_wstring(c.start_timeout) + L" 秒）...");
+            pid = WaitForTarget(c, c.start_timeout, name);
             if (pid == 0) {
                 PostStatus(L"等待超时：已启动游戏，但未发现目标进程。");
                 PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
@@ -1053,15 +1137,15 @@ DWORD WINAPI Worker(LPVOID param) {
     if (pid == 0) {
         PostStatus(L"未找到目标进程，请检查配置或先启动游戏。");
     } else if (!FileExists(c.dll)) {
-        PostStatus(L"未找到 Backlane.Core.dll：请将 Backlane 运行时放到启动器同目录（Backlane\\Backlane.Core.dll），"
-                   L"或在 SpBridgeLauncher.ini 设置 RuntimeRoot。当前: " + c.dll);
+        PostStatus(L"未找到 Backlane.Core.dll：请将运行时放到启动器同目录（runtime\\Backlane.Core.dll），"
+                   L"或在 GameHelper.ini 设置 RuntimeRoot。当前: " + c.dll);
     } else {
         PostStatus(L"运行时: " + c.dll);
         g_config.dll = c.dll;
         if (InjectAndOpen(pid, c, c.wait_seconds, c.post_seconds)) {
             g_attached = true;
         }
-        if (c.close_after) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
+        if (c.close_after && g_attached) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
     }
     PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
     return 0;
@@ -1283,7 +1367,7 @@ void DrawTitleBar(Graphics& g) {
         DrawIconEx(hdc, 12, 8, g_icon, 48, 48, 0, nullptr, DI_NORMAL);
         g.ReleaseHDC(hdc);
     }
-    DrawText(g, L"SpBridgeLauncher", RectF(72, 8, 360, 48), 23.0f, Color(255, 26, 29, 34), true,
+    DrawText(g, L"GameHelper", RectF(72, 8, 360, 48), 23.0f, Color(255, 26, 29, 34), true,
              StringAlignmentNear, StringAlignmentCenter);
 
     // Minimize
@@ -1751,14 +1835,14 @@ void Activate(Hotspot id) {
         case Hotspot::Reset:
             g_config.auto_detect = true;
             g_config.open_ui = true;
-            g_config.close_after = false;
+            g_config.close_after = true;
             g_config.wait_seconds = 30;
             g_config.post_seconds = 8;
             g_config.toggle = 0x2D;
             SetChoice(LaunchChoice::Auto);
             WriteIniBool(L"AutoDetect", true);
             WriteIniBool(L"OpenPluginUI", true);
-            WriteIniBool(L"CloseAfterAttach", false);
+            WriteIniBool(L"CloseAfterAttach", true);
             WriteIniInt(L"LoadWaitSeconds", 30);
             WriteIniInt(L"PostInjectSeconds", 8);
             WriteIniHex(L"ToggleKey", 0x2D);
@@ -1969,13 +2053,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     InitPaths();
     ParseCommandLine();
+    g_config = LoadConfig();
     Log(L"GUI launcher start (Cabbird-style main page)");
 
     GdiplusStartupInput gdiplus_input;
     GdiplusStartup(&g_gdiplus_token, &gdiplus_input, nullptr);
     CoInitialize(nullptr);
-
-    g_config = LoadConfig();
     g_icon = LoadIconW(hInstance, MAKEINTRESOURCEW(1));
 
     WNDCLASSW wc{};
@@ -1985,15 +2068,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     wc.hIcon = g_icon;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
-    wc.lpszClassName = L"SpBridgeLauncherShell";
+    wc.lpszClassName = L"GameHelperWindow";
     RegisterClassW(&wc);
 
     const int width = 1266;
     const int height = 846;
     const int x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
     const int y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
-    HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW, L"SpBridgeLauncherShell",
-                                L"SpBridgeLauncher",
+    HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW, L"GameHelperWindow",
+                                L"GameHelper",
                                 WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                                 x, y, width, height, nullptr, nullptr, hInstance, nullptr);
     if (hwnd == nullptr) {
@@ -2014,7 +2097,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         DispatchMessageW(&msg);
     }
 
-    CoUninitialize();
+    // Release GDI+ and COM explicitly, then terminate directly: returning from
+    // wWinMain crashed during CRT static teardown (ntdll 0xC0000005) on this build.
     GdiplusShutdown(g_gdiplus_token);
-    return static_cast<int>(msg.wParam);
+    CoUninitialize();
+    ExitProcess(static_cast<UINT>(msg.wParam));
 }

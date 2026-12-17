@@ -2,7 +2,7 @@
 """Assemble the SpBridge release package for distribution.
 
 Outputs (under --out, default: dist/):
-  SpBridge-<version>-windows-x64/          staged folder (launcher + runtime + plugins)
+  SpBridge-<version>-windows-x64/          staged folder (GameHelper.exe + runtime/ + plugins)
   SpBridge-<version>-windows-x64.zip       portable release archive
   SHA256SUMS.txt                           checksums of the release archive and plugin zips
   repo/pluginmaster.json                   Backlane online plugin index (5 category plugins)
@@ -31,6 +31,15 @@ PLUGIN_PACKAGES = [
     "SpBridge4Automation",
     "SpBridge5Display",
 ]
+
+# Neutral directory names used inside the released runtime (no product prefix).
+PLUGIN_STAGE_NAMES = {
+    "SpBridge1Combat": "combat",
+    "SpBridge2Movement": "movement",
+    "SpBridge3World": "world",
+    "SpBridge4Automation": "automation",
+    "SpBridge5Display": "display",
+}
 
 
 def sha256_file(path: Path) -> str:
@@ -74,7 +83,7 @@ def main() -> int:
                         help="Directory with core/ and SpBridge1Combat..5Display packages "
                              "(default: <repo>/build/package)")
     parser.add_argument("--launcher", default=None,
-                        help="SpBridgeLauncher.exe (default: <repo>/bin/SpBridgeLauncher.exe)")
+                        help="GameHelper.exe (default: <repo>/bin/GameHelper.exe)")
     parser.add_argument("--out", default=None, help="Output directory (default: <repo>/dist)")
     parser.add_argument("--repo-base", default="",
                         help="HTTPS base URL for per-plugin zips (pluginmaster.json links)")
@@ -83,7 +92,7 @@ def main() -> int:
     repo = Path(args.repo).resolve()
     runtime = Path(args.runtime).resolve()
     plugin_build = Path(args.plugin_build).resolve() if args.plugin_build else repo / "build" / "package"
-    launcher = Path(args.launcher).resolve() if args.launcher else repo / "bin" / "SpBridgeLauncher.exe"
+    launcher = Path(args.launcher).resolve() if args.launcher else repo / "bin" / "GameHelper.exe"
     out = Path(args.out).resolve() if args.out else repo / "dist"
     version = args.version
     package_name = f"SpBridge-{version}-windows-x64"
@@ -123,9 +132,9 @@ def main() -> int:
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
 
-    shutil.copy2(launcher, stage / "SpBridgeLauncher.exe")
-    shutil.copy2(runtime / "backlane-inject.exe", stage / "backlane-inject.exe")
-    shutil.copy2(repo / "SpBridgeLauncher.ini", stage / "SpBridgeLauncher.ini")
+    shutil.copy2(launcher, stage / "GameHelper.exe")
+    shutil.copy2(runtime / "backlane-inject.exe", stage / "runtime-loader.exe")
+    shutil.copy2(repo / "GameHelper.ini", stage / "GameHelper.ini")
     for name in ("README.md", "LICENSE", "NOTICE"):
         shutil.copy2(repo / name, stage / name)
     docs_dir = stage / "docs"
@@ -134,13 +143,13 @@ def main() -> int:
         shutil.copy2(repo / "docs" / name, docs_dir / name)
 
     # Runtime (clean: no logs, caches, crash dumps or local state).
-    runtime_dst = stage / "Backlane"
+    runtime_dst = stage / "runtime"
     runtime_dst.mkdir()
     for name in ("Backlane.Core.dll", "SpBridgeCore.dll", "plugin-repositories.json"):
         shutil.copy2(runtime / "Backlane" / name, runtime_dst / name)
     for name in ("LICENSE", "NOTICE"):
         if (runtime / name).is_file():
-            shutil.copy2(runtime / name, runtime_dst / f"{name}-Backlane")
+            shutil.copy2(runtime / name, runtime_dst / name)
     for name in ("assets", "locales", "profiles"):
         copy_tree(runtime / "Backlane" / name, runtime_dst / name)
 
@@ -162,7 +171,7 @@ def main() -> int:
     plugins_dst = runtime_dst / "plugins"
     plugins_dst.mkdir()
     for entry in plugins:
-        target = plugins_dst / entry["package"]
+        target = plugins_dst / PLUGIN_STAGE_NAMES[entry["package"]]
         target.mkdir()
         shutil.copy2(entry["dir"] / "manifest.json", target / "manifest.json")
         shutil.copy2(entry["dir"] / "plugin.dll", target / "plugin.dll")
