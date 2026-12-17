@@ -44,7 +44,8 @@
 1. `AutoDetect=1` 时枚举带 `UnrealWindow` 类名的可见窗口，按 `ProcessKeywords` 对进程名/路径打分，选出目标进程。
 2. 自动从 exe 目录、父目录及其子目录搜索 `Backlane.Core.dll`，深度由 `RuntimeSearchDepth` 控制。
 3. 若未发现窗口，按 `TargetProcess` 等待进程出现。
-4. 注入后若 `OpenPluginUI=1`，把游戏窗口置前并发送 `ToggleKey`（默认 Insert）。
+4. 注入通过随包提供的 `backlane-inject.exe` 以手动映射方式完成（`--pid <pid> --core <Backlane.Core.dll> --runtime-root <Backlane 目录> --logs <Backlane\logs> --timeout 60 --delivery auto`），可兼容 ACE 等反作弊保护；找不到 `backlane-inject.exe` 时才回退到旧的 `VirtualAllocEx + LoadLibraryW` 方式（通常会被反作弊拦截并报 `VirtualAllocEx failed`）。注入器日志写入 `Backlane\logs\backlane-runtime.log`，结果（`error=none ... message=Backlane core attached`）同步显示在启动器状态行。
+5. 注入后若 `OpenPluginUI=1`，把游戏窗口置前并发送 `ToggleKey`（默认 Insert）。
 
 ## 配置
 
@@ -108,6 +109,7 @@ bin\SpBridgeLauncher.ini
 dist/
   SpBridge-1.0.0-windows-x64/          解压后的发布目录
     SpBridgeLauncher.exe
+    backlane-inject.exe                手动映射注入器（ACE 环境下实际执行注入）
     SpBridgeLauncher.ini
     Backlane/                          Backlane 运行时 + SpBridgeCore.dll + 5 个分类插件
     docs/  README.md  LICENSE  NOTICE
@@ -120,6 +122,7 @@ dist/
 打包前需先完成：
 
 1. `tools\build.bat`（或已放置好 `build\package\{core,SpBridge1Combat..5Display}`）。
+   运行时目录需包含 `Backlane\` 与 `backlane-inject.exe`（`work\backlane\stage\` 即为此结构）。
 2. `tools\build_launcher.bat`。
 3. 准备一个包含 `Backlane\Backlane.Core.dll` 的 Backlane 运行时目录（`--runtime`）。
 
@@ -138,7 +141,7 @@ python tools\package_release.py --runtime E:\path\to\backlane-stage ^
 - 运行时目录：发布包（`dist\SpBridge-<版本>-windows-x64\`）已把 `Backlane\` 放在启动器旁边，可直接运行。若单独运行 `bin\SpBridgeLauncher.exe`，需要把 `Backlane\` 目录（含 `Backlane.Core.dll`、`SpBridgeCore.dll` 与 5 个分类插件）复制到 `bin\` 下，或在 `SpBridgeLauncher.ini` 里把 `RuntimeRoot` 指向运行时目录；启动日志会记录 `运行时 DLL: ... (已找到/未找到)`。
 - 默认不在启动时提权，点击功能按钮时才请求管理员权限；提权重启后的新实例会自动继续执行刚才的操作。
 - 调试可用：`SpBridgeLauncher.exe --no-elevate`（跳过提权）、`--action=start|inject`（启动后自动执行操作）、`--show-error`（错误弹 MessageBox）。
-- 排查时查看 `SpBridgeLauncher.log`：会记录候选进程、自动发现的运行时路径、注入结果与按键发送情况。
+- 排查时查看 `SpBridgeLauncher.log`：会记录候选进程、自动发现的运行时路径、注入器路径、注入结果与按键发送情况；注入器自身的详细日志在 `Backlane\logs\backlane-runtime.log`。
 
 ## 风险提醒
 

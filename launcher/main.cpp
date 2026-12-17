@@ -713,23 +713,158 @@ void ClickClient(HWND hwnd, int x, int y) {
     mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
 }
 
+std::wstring WidenUtf8(const std::string& text) {
+    if (text.empty()) return L"";
+    const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
+                                      nullptr, 0);
+    if (n <= 0) return L"";
+    std::wstring out(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), &out[0], n);
+    return out;
+}
+
+std::wstring FindInjector(const std::wstring& dll) {
+    const std::wstring exe_dir = ExeDir();
+    const std::wstring dll_dir = ParentDir(dll);
+    const std::wstring candidates[] = {
+        Join(exe_dir, L"backlane-inject.exe"),
+        Join(ParentDir(exe_dir), L"backlane-inject.exe"),
+        Join(dll_dir, L"backlane-inject.exe"),
+        Join(ParentDir(dll_dir), L"backlane-inject.exe"),
+    };
+    for (const auto& candidate : candidates) {
+        if (FileExists(candidate)) return candidate;
+    }
+    return L"";
+}
+
+bool RunAndCapture(const std::wstring& exe, const std::wstring& args, std::string& output,
+                   DWORD& exit_code, DWORD timeout_ms) {
+    output.clear();
+    exit_code = 0xFFFFFFFF;
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE read_pipe = nullptr;
+    HANDLE write_pipe = nullptr;
+    if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0)) return false;
+    SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = write_pipe;
+    si.hStdError = write_pipe;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi{};
+    std::wstring cmd = Quote(exe);
+    if (!args.empty()) cmd += L" " + args;
+    std::vector<wchar_t> buffer(cmd.begin(), cmd.end());
+    buffer.push_back(L'\0');
+    const BOOL ok = CreateProcessW(nullptr, buffer.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    CloseHandle(write_pipe);
+    if (!ok) {
+        CloseHandle(read_pipe);
+        return false;
+    }
+    const ULONGLONG started = GetTickCount64();
+    char chunk[512];
+    bool timed_out = false;
+    for (;;) {
+        DWORD available = 0;
+        while (PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &available, nullptr) && available > 0) {
+            DWORD read = 0;
+            if (!ReadFile(read_pipe, chunk, sizeof(chunk), &read, nullptr) || read == 0) break;
+            output.append(chunk, read);
+        }
+        if (WaitForSingleObject(pi.hProcess, 50) == WAIT_OBJECT_0) break;
+        if (GetTickCount64() - started > timeout_ms) {
+            timed_out = true;
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 3000);
+            break;
+        }
+    }
+    for (;;) {
+        DWORD available = 0;
+        if (!PeekNamedPipe(read_pipe, nullptr, 0, nullptr, &available, nullptr) || available == 0) {
+            break;
+        }
+        DWORD read = 0;
+        if (!ReadFile(read_pipe, chunk, sizeof(chunk), &read, nullptr) || read == 0) break;
+        output.append(chunk, read);
+    }
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    CloseHandle(read_pipe);
+    return !timed_out;
+}
+
+// Runs the bundled manual-map injector (backlane-inject.exe). ACE blocks plain
+// VirtualAllocEx + CreateRemoteThread injection, while manual mapping works.
+bool InjectWithTool(DWORD pid, const std::wstring& dll, const std::wstring& injector,
+                    std::wstring& detail) {
+    const std::wstring dll_dir = ParentDir(dll);
+    const std::wstring args = L"--pid " + std::to_wstring(pid) +
+                              L" --core " + Quote(dll) +
+                              L" --runtime-root " + Quote(dll_dir) +
+                              L" --logs " + Quote(Join(dll_dir, L"logs")) +
+                              L" --timeout 60 --delivery auto";
+    std::string raw;
+    DWORD exit_code = 1;
+    if (!RunAndCapture(injector, args, raw, exit_code, 90000)) {
+        detail = L"backlane-inject.exe 执行失败或超时";
+        return false;
+    }
+    const std::wstring text = WidenUtf8(raw);
+    std::wstring error_line;
+    std::wstring message_line;
+    size_t start = 0;
+    while (start <= text.size()) {
+        const size_t end = text.find(L'\n', start);
+        std::wstring line = text.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start);
+        while (!line.empty() && (line.back() == L'\r' || line.back() == L' ' || line.back() == L'\t')) {
+            line.pop_back();
+        }
+        if (line.rfind(L"error=", 0) == 0) error_line = line;
+        else if (line.rfind(L"message=", 0) == 0) message_line = line.substr(8);
+        if (end == std::wstring::npos) break;
+        start = end + 1;
+    }
+    detail = message_line;
+    if (!error_line.empty()) {
+        if (!detail.empty()) detail += L" | ";
+        detail += error_line;
+    }
+    if (detail.empty()) detail = L"exit=" + std::to_wstring(exit_code);
+    return exit_code == 0 && error_line.rfind(L"error=none", 0) == 0;
+}
+
 bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring& detail) {
+    const std::wstring injector = FindInjector(dll);
+    if (!injector.empty()) {
+        Log(L"使用注入器: " + injector);
+        return InjectWithTool(pid, dll, injector, detail);
+    }
+    Log(L"未找到 backlane-inject.exe，回退到 LoadLibrary 注入");
     HANDLE proc = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION |
                               PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ,
                               FALSE, pid);
     if (proc == nullptr) {
-        detail = L"OpenProcess failed";
+        detail = L"OpenProcess failed (" + std::to_wstring(GetLastError()) + L")";
         return false;
     }
     const size_t bytes = (dll.size() + 1) * sizeof(wchar_t);
     LPVOID remote = VirtualAllocEx(proc, nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (remote == nullptr) {
-        detail = L"VirtualAllocEx failed";
+        const DWORD err = GetLastError();
+        detail = L"VirtualAllocEx failed (" + std::to_wstring(err) + L")";
         CloseHandle(proc);
         return false;
     }
     if (!WriteProcessMemory(proc, remote, dll.c_str(), bytes, nullptr)) {
-        detail = L"WriteProcessMemory failed";
+        detail = L"WriteProcessMemory failed (" + std::to_wstring(GetLastError()) + L")";
         VirtualFreeEx(proc, remote, 0, MEM_RELEASE);
         CloseHandle(proc);
         return false;
@@ -745,7 +880,7 @@ bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring& detail) {
                                        reinterpret_cast<LPTHREAD_START_ROUTINE>(load),
                                        remote, 0, nullptr);
     if (thread == nullptr) {
-        detail = L"CreateRemoteThread failed";
+        detail = L"CreateRemoteThread failed (" + std::to_wstring(GetLastError()) + L")";
         VirtualFreeEx(proc, remote, 0, MEM_RELEASE);
         CloseHandle(proc);
         return false;

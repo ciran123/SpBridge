@@ -100,6 +100,9 @@ def main() -> int:
     if not (runtime / "Backlane" / "Backlane.Core.dll").is_file():
         print(f"missing runtime: {runtime / 'Backlane' / 'Backlane.Core.dll'}", file=sys.stderr)
         return 1
+    if not (runtime / "backlane-inject.exe").is_file():
+        print(f"missing injector: {runtime / 'backlane-inject.exe'}", file=sys.stderr)
+        return 1
 
     plugins: list[dict] = []
     for pkg in PLUGIN_PACKAGES:
@@ -121,6 +124,7 @@ def main() -> int:
     stage.mkdir(parents=True)
 
     shutil.copy2(launcher, stage / "SpBridgeLauncher.exe")
+    shutil.copy2(runtime / "backlane-inject.exe", stage / "backlane-inject.exe")
     shutil.copy2(repo / "SpBridgeLauncher.ini", stage / "SpBridgeLauncher.ini")
     for name in ("README.md", "LICENSE", "NOTICE"):
         shutil.copy2(repo / name, stage / name)
