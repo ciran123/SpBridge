@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <thread>
 #include <utility>
@@ -27,6 +28,7 @@ using namespace Gdiplus;
 
 constexpr UINT WM_APP_STATUS = WM_APP + 1;
 constexpr UINT WM_APP_DONE = WM_APP + 2;
+constexpr UINT WM_APP_AUTO = WM_APP + 3;
 constexpr UINT_PTR IDT_REFRESH = 1;
 constexpr int ID_START = 1001;
 constexpr int ID_INJECT = 1002;
@@ -136,6 +138,9 @@ bool g_busy = false;
 bool g_capture_hotkey = false;
 bool g_no_elevate = false;
 bool g_show_error = false;
+bool g_from_elevation = false;
+bool g_tracking_mouse = false;
+int g_auto_action = 0;
 bool g_dragging = false;
 POINT g_drag_cursor{};
 POINT g_drag_window{};
@@ -228,11 +233,15 @@ void PostStatus(const std::wstring& text) {
 
 void HandleStatus(const std::wstring& text) {
     g_last_status = text;
-    g_status_is_error = text.find(L"失败") != std::wstring::npos ||
-                        text.find(L"未找到") != std::wstring::npos ||
-                        text.find(L"未发现") != std::wstring::npos;
-    g_status_is_success = text.find(L"成功") != std::wstring::npos ||
-                          text.find(L"已发送") != std::wstring::npos;
+    auto has_any = [&text](std::initializer_list<const wchar_t*> words) {
+        for (const wchar_t* word : words) {
+            if (text.find(word) != std::wstring::npos) return true;
+        }
+        return false;
+    };
+    g_status_is_error = has_any({L"失败", L"未找到", L"未发现", L"未配置", L"未在",
+                                 L"超时", L"取消", L"无法", L"需要管理员"});
+    g_status_is_success = has_any({L"成功", L"已发送", L"已点击", L"已启动", L"刷新完成"});
     g_log_lines.push_back(text);
     if (g_log_lines.size() > 200) {
         g_log_lines.erase(g_log_lines.begin(), g_log_lines.end() - 200);
@@ -248,6 +257,9 @@ void ParseCommandLine() {
         const std::wstring arg = argv[i];
         if (arg == L"--no-elevate") g_no_elevate = true;
         else if (arg == L"--show-error") g_show_error = true;
+        else if (arg == L"--elevated") g_from_elevation = true;
+        else if (arg == L"--action=start") g_auto_action = ID_START;
+        else if (arg == L"--action=inject") g_auto_action = ID_INJECT;
     }
     LocalFree(argv);
 }
@@ -265,20 +277,37 @@ bool IsElevated() {
     return member != FALSE;
 }
 
-bool EnsureElevated() {
+bool EnsureElevated(int mode) {
     if (g_no_elevate || IsElevated()) return true;
+    if (g_from_elevation) {
+        PostStatus(L"需要管理员权限，请右键以管理员身份运行启动器。");
+        return false;
+    }
     wchar_t exe[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring params = mode == ID_START ? L"--action=start --elevated"
+                                           : L"--action=inject --elevated";
+    if (g_show_error) params += L" --show-error";
+    const std::wstring workdir = ExeDir();
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof(sei);
     sei.lpVerb = L"runas";
     sei.lpFile = exe;
+    sei.lpParameters = params.c_str();
+    sei.lpDirectory = workdir.c_str();
     sei.nShow = SW_SHOWNORMAL;
     if (!ShellExecuteExW(&sei)) {
-        PostStatus(L"提权失败，请右键以管理员身份运行。");
+        if (GetLastError() == ERROR_CANCELLED) {
+            PostStatus(L"已取消管理员授权，无法继续；请重新点击并允许 UAC 提权。");
+        } else {
+            PostStatus(L"提权失败，请右键以管理员身份运行启动器。");
+        }
         return false;
     }
-    PostStatus(L"已请求管理员权限；新窗口启动后可关闭本窗口。");
+    PostStatus(L"已以管理员身份重新启动，正在继续执行...");
+    // The elevated instance receives --action=<mode> and runs the same operation
+    // immediately, so this non-elevated window can close itself.
+    if (g_hwnd != nullptr) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
     return false;
 }
 
@@ -519,6 +548,66 @@ std::wstring AutoFindDll(const std::wstring& base, int depth) {
     return L"";
 }
 
+bool IsDirectory(const std::wstring& path) {
+    const DWORD attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
+void CollectExecutables(const std::wstring& dir, int depth, std::vector<std::wstring>& out) {
+    WIN32_FIND_DATAW fd{};
+    HANDLE find = FindFirstFileW(Join(dir, L"*.exe").c_str(), &fd);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+                out.push_back(Join(dir, fd.cFileName));
+            }
+        } while (FindNextFileW(find, &fd));
+        FindClose(find);
+    }
+    if (depth <= 0) return;
+    find = FindFirstFileW(Join(dir, L"*").c_str(), &fd);
+    if (find == INVALID_HANDLE_VALUE) return;
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) continue;
+        if (_wcsicmp(fd.cFileName, L"Content") == 0 || _wcsicmp(fd.cFileName, L"Saved") == 0 ||
+            _wcsicmp(fd.cFileName, L"Engine") == 0 || _wcsicmp(fd.cFileName, L"Config") == 0) {
+            continue;
+        }
+        CollectExecutables(Join(dir, fd.cFileName), depth - 1, out);
+    } while (FindNextFileW(find, &fd));
+    FindClose(find);
+}
+
+// GamePath may point to an exe or to a game directory; pick the most likely game exe.
+std::wstring ResolveGameExe(const std::wstring& path) {
+    if (path.empty()) return L"";
+    if (!IsDirectory(path)) return FileExists(path) ? path : L"";
+    std::vector<std::wstring> exes;
+    CollectExecutables(path, 4, exes);
+    int best_score = 0;
+    std::wstring best;
+    for (const auto& exe : exes) {
+        const size_t slash = exe.find_last_of(L"\\/");
+        const std::wstring name = slash == std::wstring::npos ? exe : exe.substr(slash + 1);
+        int score = 0;
+        if (ContainsI(name, L"Shipping")) score += 6;
+        if (ContainsI(name, L"Client")) score += 3;
+        if (ContainsI(name, L"Win64")) score += 2;
+        if (ContainsI(exe, L"Binaries\\Win64")) score += 3;
+        if (ContainsI(name, L"Launcher")) score -= 6;
+        if (ContainsI(name, L"UnrealEditor")) score -= 10;
+        if (ContainsI(name, L"CrashReport")) score -= 10;
+        if (ContainsI(name, L"Setup")) score -= 8;
+        if (ContainsI(name, L"Uninstall")) score -= 10;
+        if (score > best_score) {
+            best_score = score;
+            best = exe;
+        }
+    }
+    return best;
+}
+
 bool IsPlaceholderTarget(const std::wstring& target) {
     return target.empty() || target == L"TARGET_PROCESS.exe";
 }
@@ -544,6 +633,13 @@ DWORD FindPidQuiet(const Config& c, std::wstring* name = nullptr) {
 
 void ResolveDllQuiet(Config& c) {
     if (FileExists(c.dll)) return;
+    if (!c.runtime.empty()) {
+        const std::wstring found = AutoFindDll(c.runtime, c.search_depth);
+        if (!found.empty()) {
+            c.dll = found;
+            return;
+        }
+    }
     const std::wstring found = AutoFindDll(ExeDir(), c.search_depth);
     if (!found.empty()) c.dll = found;
 }
@@ -574,21 +670,6 @@ Config LoadConfig() {
     return c;
 }
 
-void ResolveTargets(Config& c, DWORD& pid) {
-    if (pid == 0) {
-        std::wstring name;
-        pid = FindPidQuiet(c, &name);
-        if (pid != 0) {
-            if (c.auto_detect && IsPlaceholderTarget(c.target)) c.target = name;
-            PostStatus(L"自动识别进程: " + name + L" pid=" + std::to_wstring(pid));
-        } else {
-            PostStatus(L"暂未发现游戏进程，将按进程名等待。");
-        }
-    }
-    ResolveDllQuiet(c);
-    if (FileExists(c.dll)) PostStatus(L"运行时: " + c.dll);
-}
-
 DWORD StartProcess(const std::wstring& path, const std::wstring& args) {
     if (path.empty()) return 0;
     std::wstring cmd = Quote(path);
@@ -600,7 +681,10 @@ DWORD StartProcess(const std::wstring& path, const std::wstring& args) {
     PROCESS_INFORMATION pi{};
     const BOOL ok = CreateProcessW(nullptr, buffer.data(), nullptr, nullptr, FALSE,
                                    0, nullptr, nullptr, &si, &pi);
-    if (!ok) return 0;
+    if (!ok) {
+        PostStatus(L"启动失败（错误码 " + std::to_wstring(GetLastError()) + L"）: " + path);
+        return 0;
+    }
     PostStatus(L"已启动: " + path);
     CloseHandle(pi.hThread);
     const DWORD pid = pi.dwProcessId;
@@ -704,10 +788,19 @@ bool InjectAndOpen(DWORD pid, const Config& c, int settle_seconds) {
     return true;
 }
 
+DWORD WaitForTarget(Config& c, int seconds, std::wstring& name) {
+    for (int i = 0; i < seconds; ++i) {
+        Sleep(1000);
+        const DWORD pid = FindPidQuiet(c, &name);
+        if (pid != 0) return pid;
+    }
+    return 0;
+}
+
 DWORD WINAPI Worker(LPVOID param) {
     const int mode = static_cast<int>(reinterpret_cast<INT_PTR>(param));
-    if (!EnsureElevated()) {
-        PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
+    if (!EnsureElevated(mode)) {
+        if (g_hwnd != nullptr) PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
         return 0;
     }
     Config c = g_config;
@@ -716,18 +809,28 @@ DWORD WINAPI Worker(LPVOID param) {
     pid = FindPidQuiet(c, &name);
     if (pid != 0) PostStatus(L"已发现进程: " + name + L" pid=" + std::to_wstring(pid));
 
-    if (mode == ID_START) {
+    if (mode == ID_INJECT && pid == 0) {
+        PostStatus(L"未发现正在运行的游戏进程，请先启动游戏。");
+        PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
+        return 0;
+    }
+
+    if (mode == ID_START && pid == 0) {
         const bool want_launcher = c.choice == LaunchChoice::Launcher ||
                                    (c.choice == LaunchChoice::Auto && !c.launcher.empty());
         const bool want_game = c.choice == LaunchChoice::Direct ||
                                (c.choice == LaunchChoice::Auto && c.launcher.empty() && !c.game.empty());
-        if (pid == 0 && want_launcher && !c.launcher.empty()) {
+        if (want_launcher && !c.launcher.empty()) {
             const DWORD launcher_pid = StartProcess(c.launcher, c.launcher_args);
+            if (launcher_pid == 0) {
+                PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
+                return 0;
+            }
             for (int i = 0; i < 15 && launcher_pid != 0 && i < 15; ++i) {
                 Sleep(500);
                 if (FindAnyWindow(launcher_pid) != nullptr) break;
             }
-            if (launcher_pid != 0 && c.click_x >= 0 && c.click_y >= 0) {
+            if (c.click_x >= 0 && c.click_y >= 0) {
                 HWND launcher_window = FindAnyWindow(launcher_pid);
                 if (launcher_window != nullptr) {
                     SetForegroundWindow(launcher_window);
@@ -735,33 +838,53 @@ DWORD WINAPI Worker(LPVOID param) {
                     PostStatus(L"已点击启动器“开始游戏”。");
                 }
             }
-            for (int i = 0; i < c.wait_seconds && pid == 0; ++i) {
-                Sleep(1000);
-                pid = FindPidQuiet(c, &name);
+            PostStatus(L"等待游戏进程出现（最多 " + std::to_wstring(c.wait_seconds) + L" 秒）...");
+            pid = WaitForTarget(c, c.wait_seconds, name);
+            if (pid == 0) {
+                PostStatus(L"等待超时：已启动启动器，但未发现游戏进程。");
+                PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
+                return 0;
             }
-        }
-        if (pid == 0 && want_game && !c.game.empty()) {
-            StartProcess(c.game, L"");
-            for (int i = 0; i < c.wait_seconds && pid == 0; ++i) {
-                Sleep(1000);
-                pid = FindPidQuiet(c, &name);
+        } else if (want_game && !c.game.empty()) {
+            const std::wstring game_exe = ResolveGameExe(c.game);
+            if (game_exe.empty()) {
+                PostStatus(L"未在游戏目录中找到可执行文件: " + c.game);
+                PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
+                return 0;
             }
-        }
-        if (pid == 0) {
-            PostStatus(L"正在等待目标进程出现...");
-            for (int i = 0; i < c.wait_seconds && pid == 0; ++i) {
-                Sleep(1000);
-                pid = FindPidQuiet(c, &name);
+            if (game_exe != c.game) PostStatus(L"使用游戏程序: " + game_exe);
+            if (StartProcess(game_exe, L"") == 0) {
+                PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
+                return 0;
             }
+            PostStatus(L"等待游戏进程出现（最多 " + std::to_wstring(c.wait_seconds) + L" 秒）...");
+            pid = WaitForTarget(c, c.wait_seconds, name);
+            if (pid == 0) {
+                PostStatus(L"等待超时：已启动游戏，但未发现目标进程。");
+                PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
+                return 0;
+            }
+        } else {
+            if (c.choice == LaunchChoice::Launcher) {
+                PostStatus(L"未配置启动器路径：请点击“启动器路径”右侧按钮选择启动器 exe。");
+            } else if (c.choice == LaunchChoice::Direct) {
+                PostStatus(L"未配置游戏目录：请点击“游戏目录”右侧按钮选择目录或 exe。");
+            } else {
+                PostStatus(L"未发现游戏进程：请先手动启动游戏，或设置启动器/游戏目录。");
+            }
+            PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
+            return 0;
         }
+        if (pid != 0) PostStatus(L"已发现进程: " + name + L" pid=" + std::to_wstring(pid));
     }
 
-    ResolveTargets(c, pid);
+    ResolveDllQuiet(c);
     if (pid == 0) {
         PostStatus(L"未找到目标进程，请检查配置或先启动游戏。");
     } else if (!FileExists(c.dll)) {
-        PostStatus(L"未找到 Backlane.Core.dll，请检查运行时目录。");
+        PostStatus(L"未找到 Backlane.Core.dll，请检查运行时目录（当前: " + c.dll + L"）。");
     } else {
+        PostStatus(L"运行时: " + c.dll);
         g_config.dll = c.dll;
         InjectAndOpen(pid, c, c.post_seconds);
         if (c.close_after) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
@@ -770,17 +893,21 @@ DWORD WINAPI Worker(LPVOID param) {
     return 0;
 }
 
-void RefreshStatus(bool refresh_dll = false) {
+bool RefreshStatus(bool refresh_dll = false) {
+    const DWORD old_pid = g_process.pid;
+    const std::wstring old_name = g_process.name;
+    const std::wstring old_dll = g_process.dll;
     std::wstring name;
     const DWORD pid = FindPidQuiet(g_config, &name);
     g_process.pid = pid;
     g_process.name = name;
     g_process.path.clear();
     if (pid != 0) GetProcessPath(pid, g_process.path);
-    if (refresh_dll || g_process.dll.empty()) {
+    if (refresh_dll) {
         ResolveDllQuiet(g_config);
         g_process.dll = g_config.dll;
     }
+    return old_pid != g_process.pid || old_name != g_process.name || old_dll != g_process.dll;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1099,9 +1226,9 @@ void DrawLaunchMode(Graphics& g) {
     const int right = g_layout.card.right - 20;
     const int label_x = left;
 
-    DrawPathRow(g, L"启动器目录", g_config.launcher, g_layout.launcherBox,
+    DrawPathRow(g, L"启动器路径", g_config.launcher, g_layout.launcherBox,
                 g_layout.browseLauncher, Hotspot::BrowseLauncher,
-                L"未选择（可留空，直接启动游戏）", g_layout.card.top + 14);
+                L"未选择（可留空，仅附加已运行的游戏）", g_layout.card.top + 14);
     DrawPathRow(g, L"游戏目录", g_config.game, g_layout.gameBox, g_layout.browseGame,
                 Hotspot::BrowseGame, L"未选择（使用自动探测）", g_layout.card.top + 102);
 
@@ -1146,7 +1273,8 @@ void DrawLaunchMode(Graphics& g) {
              13.0f, status_ink, false, StringAlignmentNear, StringAlignmentCenter, true);
     DrawIconButton(g, Hotspot::Refresh, g_layout.refresh, L'\uE72C');
 
-    DrawPrimaryButton(g, Hotspot::Primary, g_layout.primary, L"启动并附加", true);
+    DrawPrimaryButton(g, Hotspot::Primary, g_layout.primary,
+                      g_busy ? L"处理中…" : L"启动并附加", !g_busy);
 }
 
 void DrawNumberRow(Graphics& g, const std::wstring& label, int value, const RECT& minus,
@@ -1472,17 +1600,34 @@ void Paint(HWND hwnd) {
     GetClientRect(hwnd, &client);
     const int width = client.right;
     const int height = client.bottom;
+    if (width <= 0 || height <= 0) {
+        EndPaint(hwnd, &ps);
+        return;
+    }
     ComputeLayout(width, height);
 
-    Graphics g(hdc);
-    g.SetSmoothingMode(SmoothingModeHighQuality);
-    g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    DrawBackground(g, width, height);
-    DrawTitleBar(g);
-    DrawModeBar(g);
-    DrawCard(g);
-    if (g_mode == Mode::Launch) DrawLaunchMode(g);
-    else DrawSettingsMode(g);
+    // Draw into an off-screen bitmap and blit once so timer refreshes and hover
+    // changes never flicker.
+    HDC mem_dc = CreateCompatibleDC(hdc);
+    HBITMAP bitmap = CreateCompatibleBitmap(hdc, width, height);
+    if (mem_dc != nullptr && bitmap != nullptr) {
+        HGDIOBJ old_bitmap = SelectObject(mem_dc, bitmap);
+        {
+            Graphics g(mem_dc);
+            g.SetSmoothingMode(SmoothingModeHighQuality);
+            g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            DrawBackground(g, width, height);
+            DrawTitleBar(g);
+            DrawModeBar(g);
+            DrawCard(g);
+            if (g_mode == Mode::Launch) DrawLaunchMode(g);
+            else DrawSettingsMode(g);
+        }
+        BitBlt(hdc, 0, 0, width, height, mem_dc, 0, 0, SRCCOPY);
+        SelectObject(mem_dc, old_bitmap);
+    }
+    if (bitmap != nullptr) DeleteObject(bitmap);
+    if (mem_dc != nullptr) DeleteDC(mem_dc);
     EndPaint(hwnd, &ps);
 }
 
@@ -1515,13 +1660,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         case WM_TIMER:
-            if (wparam == IDT_REFRESH && !g_busy) {
-                RefreshStatus(false);
-                InvalidateRect(hwnd, nullptr, FALSE);
+            if (wparam == IDT_REFRESH && !g_busy && !g_dragging && !IsIconic(hwnd)) {
+                if (RefreshStatus(false)) InvalidateRect(hwnd, nullptr, FALSE);
             }
             return 0;
         case WM_PAINT:
             Paint(hwnd);
+            return 0;
+        case WM_APP_AUTO:
+            StartWorker(static_cast<int>(wparam));
             return 0;
         case WM_APP_STATUS: {
             auto* text = reinterpret_cast<std::wstring*>(lparam);
@@ -1544,6 +1691,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             break;
         case WM_MOUSEMOVE: {
             POINT p{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+            if (!g_tracking_mouse) {
+                TRACKMOUSEEVENT tme{};
+                tme.cbSize = sizeof(tme);
+                tme.dwFlags = TME_LEAVE;
+                tme.hwndTrack = hwnd;
+                if (TrackMouseEvent(&tme)) g_tracking_mouse = true;
+            }
             const Hotspot hover = HitTest(p);
             if (hover != g_hover) {
                 g_hover = hover;
@@ -1560,6 +1714,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         case WM_MOUSELEAVE:
+            g_tracking_mouse = false;
             g_hover = Hotspot::None;
             g_pressed = Hotspot::None;
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -1668,6 +1823,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
     ShowWindow(hwnd, SW_SHOW);
     UpdateWindow(hwnd);
+    if (g_auto_action != 0) {
+        // Started by the UAC-elevated relaunch: run the requested action right away.
+        PostMessageW(hwnd, WM_APP_AUTO, static_cast<WPARAM>(g_auto_action), 0);
+    }
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
