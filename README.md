@@ -31,12 +31,15 @@
 
 ```text
 src/                 核心与插件源码
-launcher/            一键启动器源码
-bin/                 启动器可执行文件
+launcher/            一键启动器源码（main.cpp、app.rc、icon.ico）
+GameHelper.ini       启动器配置模板（中性默认值；本地配置为 bin/GameHelper.ini）
+bin/                 本地运行时（gitignored）：GameHelper.exe、GameHelper.ini、runtime-loader.exe、runtime/
 lua/                 通用 Lua 模板
 manifests/           5 个分类插件清单
 tools/               构建与插件开关脚本
 docs/                用户/开发者/API/安全文档
+dist/                发布产物（gitignored）：发布目录、zip、SHA256SUMS.txt、在线插件源索引
+build/               编译中间目录（gitignored，按需重建）
 LICENSE              AGPL-3.0-only
 NOTICE               第三方参考与致谢
 ```
@@ -45,7 +48,7 @@ NOTICE               第三方参考与致谢
 
 `bin\GameHelper.exe` 直接参照 CabbirdLauncher 1.2.1 主界面绘制：浅色圆角窗口、标题栏、启动/设置分段栏、自动/启动器/直启模式分段、版本胶囊、路径卡片、三个开关、游戏进程状态，以及右下角“启动并附加”主按钮。点击主按钮后按官方启动链启动游戏、自动查找进程与运行时目录、注入并在进入游戏后打开插件页面；设置页提供等待时间、热键、编辑配置、一键注入与恢复默认。程序无 cmd 窗口，默认不写日志（`EnableLog=1` 时写入同目录 `GameHelper.log`）。详见 [docs/LAUNCHER.md](docs/LAUNCHER.md)。
 
-发布分发使用 `tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url]`）：生成 `dist\SpBridge-<版本>-windows-x64.zip`（`GameHelper.exe` + `runtime\` 运行时 + SpBridgeCore.dll + 5 个分类插件 + `runtime-loader.exe`）、`SHA256SUMS.txt`，以及在线插件源 `dist\repo\pluginmaster.json` 与单插件 ZIP。发布包内使用中性命名（`GameHelper.exe`、`runtime\`、`runtime-loader.exe`、`combat` 等插件目录）。
+发布分发使用 `tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url] [plugin-build-dir]`）：生成 `dist\SpBridge-<版本>-windows-x64.zip`（`GameHelper.exe` + `runtime\` 运行时 + SpBridgeCore.dll + 5 个分类插件 + `runtime-loader.exe`）、`SHA256SUMS.txt`，以及在线插件源 `dist\repo\pluginmaster.json` 与单插件 ZIP。发布包内使用中性命名（`GameHelper.exe`、`runtime\`、`runtime-loader.exe`、`combat` 等插件目录）。插件版本以各自 `manifest.json` 为准（与发布包版本相互独立），zip 名为 `<plugin-id>-<plugin-version>.zip`。`plugin-build-dir` 必须指向含真实运行时脚本的插件构建；仓库内 `build\package` 仅为脱敏示例（打包后游戏内 Lua 注入会失败）。
 
 普通用户也可以在兼容的插件平台中手动启用插件包；所有分类插件默认关闭。
 
@@ -55,7 +58,7 @@ NOTICE               第三方参考与致谢
 set BacklaneSDK_DIR=<path-to-sdk>
 tools\build.bat
 tools\build_launcher.bat
-tools\package_release.bat <backlane-stage-dir> [repo-base-url]
+tools\package_release.bat <backlane-stage-dir> [repo-base-url] [plugin-build-dir]
 ```
 
 详见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md) 与 [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)。
