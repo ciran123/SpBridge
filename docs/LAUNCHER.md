@@ -23,7 +23,7 @@
 - **自动探测游戏进程**：开启后按 `UnrealWindow` 窗口和 `ProcessKeywords` 打分识别目标进程。
 - **注入后自动打开插件界面**：默认开启；注入成功后把游戏窗口置前并发送热键（默认 Insert）。
 - **完成后关闭启动器**：默认关闭；若开启，附加成功后启动器自动退出。
-- **游戏进程**：每秒检测一次，仅在进程状态变化时重绘界面（界面双缓冲，不会闪烁）；显示是否发现游戏进程及 PID。点击右侧刷新图标可立即重新探测。
+- **游戏进程**：未附加时每秒检测一次，仅在进程状态变化时重绘界面（界面双缓冲，不会闪烁）；附加成功后停止自动轮询，状态显示“已附加 xxx（PID）”，不再周期性打开游戏进程句柄；需要时点击右侧刷新图标可手动重新探测。
 - **启动并附加**：启动启动器/游戏、等待目标进程、注入并打开插件页面；若进程已存在则直接注入。未配置路径且没有运行中的游戏时会立即在状态行给出红色提示；启动/等待超时也会给出明确原因。
 - **管理员权限**：首次点击“启动并附加”或“一键注入”时，若启动器不是管理员权限，会弹出 UAC 并以管理员身份重新打开自身，新实例会**自动继续执行刚才的操作**，旧窗口随即关闭，无需再次点击。
 - 完整日志写入 exe 同目录 `SpBridgeLauncher.log`。
@@ -44,7 +44,7 @@
 1. `AutoDetect=1` 时枚举带 `UnrealWindow` 类名的可见窗口，按 `ProcessKeywords` 对进程名/路径打分，选出目标进程。
 2. 自动从 exe 目录、父目录及其子目录搜索 `Backlane.Core.dll`，深度由 `RuntimeSearchDepth` 控制。
 3. 若未发现窗口，按 `TargetProcess` 等待进程出现。
-4. 注入通过随包提供的 `backlane-inject.exe` 以手动映射方式完成（`--pid <pid> --core <Backlane.Core.dll> --runtime-root <Backlane 目录> --logs <Backlane\logs> --timeout 60 --delivery auto`），可兼容 ACE 等反作弊保护；找不到 `backlane-inject.exe` 时才回退到旧的 `VirtualAllocEx + LoadLibraryW` 方式（通常会被反作弊拦截并报 `VirtualAllocEx failed`）。注入器日志写入 `Backlane\logs\backlane-runtime.log`，结果（`error=none ... message=Backlane core attached`）同步显示在启动器状态行。
+4. 注入通过随包提供的 `backlane-inject.exe` 以手动映射方式完成，命令行保持最短：`--pid <pid> --delivery hijack --timeout 60`。注入器默认相对自身解析 `Backlane\Backlane.Core.dll`、runtime-root 与 `logs`，不会在子进程命令行里暴露路径；只有 `RuntimeRoot` 指向其他位置时才追加 `--core/--runtime-root/--logs`。注入器日志写入 `Backlane\logs\backlane-runtime.log`，结果（`error=none ... message=Backlane core attached`）同步显示在启动器状态行。找不到 `backlane-inject.exe` 时才回退到旧的 `VirtualAllocEx + LoadLibraryW` 方式（通常会被反作弊拦截并报 `VirtualAllocEx failed`）。
 5. 注入后若 `OpenPluginUI=1`，把游戏窗口置前并发送 `ToggleKey`（默认 Insert）。
 
 ## 配置
@@ -54,6 +54,7 @@
 ```ini
 [General]
 AutoDetect=1
+EnableLog=1
 ProcessKeywords=Client,Shipping,Win64
 TargetProcess=TARGET_PROCESS.exe
 RuntimeRoot=.
@@ -71,6 +72,7 @@ OpenPluginUI=1
 CloseAfterAttach=0
 ```
 
+- `EnableLog`：`1` 写入启动器同目录 `SpBridgeLauncher.log`；`0` 不生成启动器日志（注入器与运行时日志仍在 `Backlane\logs\`）。
 - `TargetProcess`：要等待的进程名；`TARGET_PROCESS.exe` 表示优先自动探测。
 - `ProcessKeywords`：自动探测时的关键词，逗号分隔。
 - `RuntimeRoot` / `RuntimeDll`：注入 DLL 所在目录与文件名；找不到时按以下顺序自动搜索 `Backlane.Core.dll`：`RuntimeRoot` → 启动器同目录（含 `Backlane\`、`runtime\` 子目录）→ 启动器上级目录 → 游戏目录/启动器所在目录，深度由 `RuntimeSearchDepth` 控制。
@@ -85,6 +87,19 @@ CloseAfterAttach=0
 所有相对路径都按 exe 所在目录解析。
 
 命令行参数（一般无需手动使用）：`--no-elevate` 跳过提权检查（测试用），`--action=start|inject` 启动后自动执行对应操作，`--elevated` 标记自身由提权重启而来，`--show-error` 注入失败时弹出错误框。
+
+## 痕迹与隐蔽性
+
+当前流程留下的可观察特征，以及启动器侧已做/建议的降低方式：
+
+- **子进程命令行**：注入器命令行已最小化为 `--pid <pid> --delivery hijack --timeout 60`，不再出现路径与 `Backlane` 字样；注入器需与 `Backlane\` 同目录（发布包与 `bin\` 均如此）。
+- **启动器轮询**：附加成功后停止每秒 `EnumWindows`/`OpenProcess` 轮询，不再周期性打开游戏进程句柄；状态显示“已附加”。
+- **启动器常驻与日志**：建议 `CloseAfterAttach=1`（附加并发送热键后自动退出）和 `EnableLog=0`（不写 `SpBridgeLauncher.log`），可显著减少常驻进程与磁盘痕迹。
+- **启动链**：`LaunchMode=direct` 会由 `SpBridgeLauncher.exe` 直接拉起游戏 exe，进程父子关系与正常启动不同；更自然的方式是 `LaunchMode=launcher`，通过官方启动器启动游戏（`LauncherPath`，需要时用 `LauncherClickX/Y` 自动点击开始按钮），让游戏保持官方启动链。
+- **提权**：首次点击才弹 UAC，会形成“提权后立刻启动游戏/注入”的时间关联；若游戏能以普通权限运行，可考虑不提权直接启动并注入（待实机验证）。
+- **输入注入**：打开界面使用 `SendInput` 发送 `Insert`（系统级合成按键，带 injected 标志）；如需进一步降低特征，可改为向游戏窗口 `PostMessage(WM_KEYDOWN/UP)`，需实机验证 Backlane 输入钩子能否收到。
+- **注入器权限请求**：`backlane-inject.exe` 在探测阶段仍会以 `PROCESS_CREATE_THREAD` 权限打开目标进程（即使最终走线程劫持）；如需彻底去掉该权限位，需修改并重新编译 Backlane 注入器源码。
+- **游戏内运行时痕迹**（Backlane 侧，非启动器）：手动映射已不进入模块列表、线程劫持不创建远程线程；但游戏进程内仍存在私有可执行内存页、D3D12/输入 hook、命名管道 `\\.\pipe\LOCAL\Backlane-<pid>`、本地监听端口 `127.0.0.1:14514`（被占用时顺延到 14530，当前版本未提供关闭配置），以及启动器目录 `Backlane\logs\`、`state\` 下的日志/状态文件（不写入游戏目录）。
 
 ## 构建
 

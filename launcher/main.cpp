@@ -140,6 +140,8 @@ bool g_no_elevate = false;
 bool g_show_error = false;
 bool g_from_elevation = false;
 bool g_tracking_mouse = false;
+bool g_log_enabled = true;
+bool g_attached = false;
 int g_auto_action = 0;
 bool g_dragging = false;
 POINT g_drag_cursor{};
@@ -203,6 +205,7 @@ void InitPaths() {
 }
 
 void Log(const std::wstring& text) {
+    if (!g_log_enabled) return;
     OutputDebugStringW((L"[launcher] " + text + L"\n").c_str());
     FILE* file = nullptr;
     if (_wfopen_s(&file, g_log_path.c_str(), L"a") != 0 || file == nullptr) return;
@@ -225,6 +228,13 @@ void Log(const std::wstring& text) {
 
 void PostStatus(const std::wstring& text) {
     Log(text);
+    if (g_hwnd != nullptr) {
+        PostMessageW(g_hwnd, WM_APP_STATUS, 0,
+                     reinterpret_cast<LPARAM>(new std::wstring(text)));
+    }
+}
+
+void PostStatusNoLog(const std::wstring& text) {
     if (g_hwnd != nullptr) {
         PostMessageW(g_hwnd, WM_APP_STATUS, 0,
                      reinterpret_cast<LPARAM>(new std::wstring(text)));
@@ -649,6 +659,7 @@ void ResolveDllQuiet(Config& c) {
 Config LoadConfig() {
     Config c;
     const std::wstring base = ExeDir();
+    g_log_enabled = IniInt(L"EnableLog", 1) != 0;
     c.auto_detect = IniInt(L"AutoDetect", 1) != 0;
     c.open_ui = IniInt(L"OpenPluginUI", 1) != 0;
     c.close_after = IniInt(L"CloseAfterAttach", 0) != 0;
@@ -806,11 +817,18 @@ bool RunAndCapture(const std::wstring& exe, const std::wstring& args, std::strin
 bool InjectWithTool(DWORD pid, const std::wstring& dll, const std::wstring& injector,
                     std::wstring& detail) {
     const std::wstring dll_dir = ParentDir(dll);
-    const std::wstring args = L"--pid " + std::to_wstring(pid) +
-                              L" --core " + Quote(dll) +
-                              L" --runtime-root " + Quote(dll_dir) +
-                              L" --logs " + Quote(Join(dll_dir, L"logs")) +
-                              L" --timeout 60 --delivery auto";
+    const std::wstring injector_dir = ParentDir(injector);
+    // Keep the injector command line minimal when it can resolve Backlane.Core.dll
+    // relative to itself (no paths or "Backlane" strings exposed in the child command line).
+    const bool default_core_matches =
+        _wcsicmp(dll.c_str(), Join(Join(injector_dir, L"Backlane"), L"Backlane.Core.dll").c_str()) == 0 ||
+        _wcsicmp(dll.c_str(), Join(injector_dir, L"Backlane.Core.dll").c_str()) == 0;
+    std::wstring args = L"--pid " + std::to_wstring(pid) + L" --delivery hijack --timeout 60";
+    if (!default_core_matches) {
+        args += L" --core " + Quote(dll) +
+                L" --runtime-root " + Quote(dll_dir) +
+                L" --logs " + Quote(Join(dll_dir, L"logs"));
+    }
     std::string raw;
     DWORD exit_code = 1;
     if (!RunAndCapture(injector, args, raw, exit_code, 90000)) {
@@ -898,12 +916,16 @@ bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring& detail) {
 bool InjectAndOpen(DWORD pid, const Config& c, int load_seconds, int post_seconds) {
     // The game needs ~30s after its process appears before ACE lets a live attach
     // open the process; injecting earlier fails with access-denied (win32 31).
-    for (int remaining = load_seconds; remaining > 0; --remaining) {
-        if (remaining == load_seconds || remaining % 5 == 0) {
-            PostStatus(L"等待游戏加载：剩余 " + std::to_wstring(remaining) + L" 秒...");
+    if (load_seconds > 0) {
+        PostStatus(L"等待游戏加载：剩余 " + std::to_wstring(load_seconds) + L" 秒...");
+    }
+    for (int remaining = load_seconds - 1; remaining > 0; --remaining) {
+        if (remaining % 5 == 0) {
+            PostStatusNoLog(L"等待游戏加载：剩余 " + std::to_wstring(remaining) + L" 秒...");
         }
         std::this_thread::sleep_for(std::chrono::seconds(1));
     }
+    if (load_seconds > 0) std::this_thread::sleep_for(std::chrono::seconds(1));
     PostStatus(L"正在注入运行时 DLL...");
     std::wstring detail;
     if (!InjectDll(pid, c.dll, detail)) {
@@ -1036,7 +1058,9 @@ DWORD WINAPI Worker(LPVOID param) {
     } else {
         PostStatus(L"运行时: " + c.dll);
         g_config.dll = c.dll;
-        InjectAndOpen(pid, c, c.wait_seconds, c.post_seconds);
+        if (InjectAndOpen(pid, c, c.wait_seconds, c.post_seconds)) {
+            g_attached = true;
+        }
         if (c.close_after) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
     }
     PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
@@ -1404,6 +1428,9 @@ void DrawLaunchMode(Graphics& g) {
     if (g_busy) {
         status = g_last_status;
         status_ink = Color(255, 47, 95, 191);
+    } else if (g_attached && g_process.pid != 0) {
+        status = L"已附加 " + g_process.name + L"（PID " + std::to_wstring(g_process.pid) + L"）";
+        status_ink = Color(255, 31, 120, 80);
     } else if (g_process.pid != 0) {
         status = L"已发现 " + g_process.name + L"（PID " + std::to_wstring(g_process.pid) + L"）";
         status_ink = Color(255, 31, 41, 55);
@@ -1610,6 +1637,7 @@ void StartWorker(int mode) {
     if (g_busy) return;
     g_capture_hotkey = false;
     g_busy = true;
+    g_attached = false;
     g_status_is_error = false;
     g_status_is_success = false;
     PostStatus(mode == ID_START ? L"=== 启动并附加 ===" : L"=== 一键注入 ===");
@@ -1812,7 +1840,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         case WM_TIMER:
-            if (wparam == IDT_REFRESH && !g_busy && !g_dragging && !IsIconic(hwnd)) {
+            if (wparam == IDT_REFRESH && !g_busy && !g_attached && !g_dragging && !IsIconic(hwnd)) {
                 if (RefreshStatus(false)) InvalidateRect(hwnd, nullptr, FALSE);
             }
             return 0;
