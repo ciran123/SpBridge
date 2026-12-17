@@ -895,20 +895,32 @@ bool InjectDll(DWORD pid, const std::wstring& dll, std::wstring& detail) {
     return true;
 }
 
-bool InjectAndOpen(DWORD pid, const Config& c, int settle_seconds) {
-    if (settle_seconds > 0) {
-        PostStatus(L"等待游戏初始化 " + std::to_wstring(settle_seconds) + L" 秒...");
-        std::this_thread::sleep_for(std::chrono::seconds(settle_seconds));
+bool InjectAndOpen(DWORD pid, const Config& c, int load_seconds, int post_seconds) {
+    // The game needs ~30s after its process appears before ACE lets a live attach
+    // open the process; injecting earlier fails with access-denied (win32 31).
+    for (int remaining = load_seconds; remaining > 0; --remaining) {
+        if (remaining == load_seconds || remaining % 5 == 0) {
+            PostStatus(L"等待游戏加载：剩余 " + std::to_wstring(remaining) + L" 秒...");
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
     }
     PostStatus(L"正在注入运行时 DLL...");
     std::wstring detail;
     if (!InjectDll(pid, c.dll, detail)) {
-        PostStatus(L"注入失败: " + detail);
+        std::wstring message = L"注入失败: " + detail;
+        if (detail.find(L"access-denied") != std::wstring::npos ||
+            detail.find(L"could not be inspected") != std::wstring::npos ||
+            detail.find(L"could not be opened") != std::wstring::npos ||
+            detail.find(L"allocation-failure") != std::wstring::npos ||
+            detail.find(L"timeout") != std::wstring::npos) {
+            message += L"（若游戏刚启动，请等其完全进入后再点“一键注入”，或增大“等待游戏加载”秒数）";
+        }
+        PostStatus(message);
         if (g_show_error) MessageBoxW(nullptr, detail.c_str(), L"SpBridge", MB_ICONERROR);
         return false;
     }
     PostStatus(L"注入成功: " + detail);
-    std::this_thread::sleep_for(std::chrono::seconds(c.open_ui ? c.post_seconds : 1));
+    std::this_thread::sleep_for(std::chrono::seconds(c.open_ui ? post_seconds : 1));
     if (!c.open_ui) {
         PostStatus(L"已按设置跳过自动打开界面。");
         return true;
@@ -1024,7 +1036,7 @@ DWORD WINAPI Worker(LPVOID param) {
     } else {
         PostStatus(L"运行时: " + c.dll);
         g_config.dll = c.dll;
-        InjectAndOpen(pid, c, c.post_seconds);
+        InjectAndOpen(pid, c, c.wait_seconds, c.post_seconds);
         if (c.close_after) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
     }
     PostMessageW(g_hwnd, WM_APP_DONE, 0, 0);
