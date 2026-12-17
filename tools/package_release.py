@@ -6,7 +6,7 @@ Outputs (under --out, default: dist/):
   SpBridge-<version>-windows-x64.zip       portable release archive
   SHA256SUMS.txt                           checksums of the release archive and plugin zips
   repo/pluginmaster.json                   Backlane online plugin index (5 category plugins)
-  repo/zips/<plugin-id>-<version>.zip      per-plugin archives (manifest.json at zip root)
+  repo/zips/<plugin-id>-<plugin-version>.zip  per-plugin archives (manifest.json at zip root)
 
 Usage:
   python tools/package_release.py ^
@@ -121,11 +121,12 @@ def main() -> int:
             print(f"missing plugin package: {pkg_dir}", file=sys.stderr)
             return 1
         manifest = load_json(manifest_path)
-        if manifest.get("version") != version:
-            print(f"plugin version mismatch for {pkg}: manifest={manifest.get('version')} "
-                  f"release={version}", file=sys.stderr)
+        plugin_version = str(manifest.get("version", version))
+        if not plugin_version:
+            print(f"missing plugin version for {pkg}", file=sys.stderr)
             return 1
-        plugins.append({"package": pkg, "dir": pkg_dir, "manifest": manifest})
+        plugins.append({"package": pkg, "dir": pkg_dir, "manifest": manifest,
+                        "version": plugin_version})
 
     # ---- Stage the release folder ---------------------------------------------------------
     if stage.exists():
@@ -196,7 +197,8 @@ def main() -> int:
     for entry in plugins:
         manifest = entry["manifest"]
         plugin_id = manifest["id"]
-        zip_name = f"{plugin_id}-{version}.zip"
+        plugin_version = entry["version"]
+        zip_name = f"{plugin_id}-{plugin_version}.zip"
         zip_path = zips_dir / zip_name
         zip_dir(entry["dir"], zip_path)
         checksums.append((f"repo/zips/{zip_name}", sha256_file(zip_path)))
@@ -204,7 +206,7 @@ def main() -> int:
         index.append({
             "Name": manifest.get("name", plugin_id),
             "InternalName": plugin_id,
-            "Version": version,
+            "Version": plugin_version,
             "Author": manifest.get("author", "SpBridge"),
             "Punchline": manifest.get("description", ""),
             "Description": manifest.get("description", ""),
