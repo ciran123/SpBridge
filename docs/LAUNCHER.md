@@ -126,7 +126,7 @@ bin\GameHelper.ini
 
 ## 封装发布包
 
-`tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url]`）把启动器、Backlane 运行时、`SpBridgeCore.dll` 与 5 个分类插件打成一个可分发压缩包，并生成在线插件源所需的索引：
+`tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url] [plugin-build-dir]`）把启动器、Backlane 运行时、`SpBridgeCore.dll` 与 5 个分类插件打成一个可分发压缩包，并生成在线插件源所需的索引。**`--plugin-build` 必须指向实机可用的插件构建目录**（本工作区为 `work\plugin-build\package`，含游戏专用 Lua 脚本）；仓库内 `build\package` 是脱敏示例构建，仅含通用模板脚本，打包后游戏内 Lua 注入会失败（`bridge_init.lua:6: global 'xprint' is not callable`）。插件版本以各自 `manifest.json` 为准（如 `0.6.0`，插件 ID 为 `ciran.sp-*`），与发布包版本（如 `1.0.0`）相互独立：
 
 ```text
 dist/
@@ -140,12 +140,12 @@ dist/
   SpBridge-1.0.0-windows-x64.zip      便携压缩包
   SHA256SUMS.txt                      压缩包与插件 ZIP 的 SHA-256
   repo/pluginmaster.json              Backlane 在线插件索引（5 个分类插件）
-  repo/zips/<id>-1.0.0.zip            单插件 ZIP（根目录直接是 manifest.json）
+  repo/zips/<id>-<插件版本>.zip       单插件 ZIP（根目录直接是 manifest.json）
 ```
 
 打包前需先完成：
 
-1. `tools\build.bat`（或已放置好 `build\package\{core,SpBridge1Combat..5Display}`）。
+1. 实机插件构建目录（`--plugin-build`）：`work\plugin-build\package\{core,SpBridge1Combat..5Display}`（含游戏专用 Lua 脚本，不要用仓库内脱敏的 `build\package`）。
    运行时目录需包含 `Backlane\` 与 `backlane-inject.exe`（`work\backlane\stage\` 即为此结构；源目录名保持不变，打包时自动映射为中性名称）。
 2. `tools\build_launcher.bat`。
 3. 准备一个包含 `Backlane\Backlane.Core.dll` 的 Backlane 运行时目录（`--runtime`）。
@@ -154,6 +154,7 @@ dist/
 
 ```bat
 python tools\package_release.py --runtime E:\path\to\backlane-stage ^
+  --plugin-build E:\path\to\work\plugin-build\package ^
   --repo-base https://github.com/<owner>/<repo>/releases/download/v1.0.0
 ```
 
