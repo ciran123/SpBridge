@@ -535,15 +535,12 @@ bool FindFileInTree(const std::wstring& root, const std::wstring& filename,
     return false;
 }
 
-std::wstring AutoFindDll(const std::wstring& base, int depth) {
-    const std::wstring parent = ParentDir(base);
-    const std::vector<std::wstring> roots = {
-        base, Join(base, L"Backlane"), Join(base, L"runtime"),
-        parent, Join(parent, L"Backlane"), Join(parent, L"runtime")
-    };
-    for (const auto& root : roots) {
+std::wstring FindDllUnder(const std::wstring& root, int depth) {
+    if (root.empty()) return L"";
+    const std::wstring dirs[] = {root, Join(root, L"Backlane"), Join(root, L"runtime")};
+    for (const auto& dir : dirs) {
         std::wstring found;
-        if (FindFileInTree(root, L"Backlane.Core.dll", depth, found)) return found;
+        if (FindFileInTree(dir, L"Backlane.Core.dll", depth, found)) return found;
     }
     return L"";
 }
@@ -633,15 +630,20 @@ DWORD FindPidQuiet(const Config& c, std::wstring* name = nullptr) {
 
 void ResolveDllQuiet(Config& c) {
     if (FileExists(c.dll)) return;
-    if (!c.runtime.empty()) {
-        const std::wstring found = AutoFindDll(c.runtime, c.search_depth);
+    const std::wstring exe_dir = ExeDir();
+    std::vector<std::wstring> roots;
+    if (!c.runtime.empty()) roots.push_back(c.runtime);
+    roots.push_back(exe_dir);
+    roots.push_back(ParentDir(exe_dir));
+    if (!c.game.empty()) roots.push_back(IsDirectory(c.game) ? c.game : ParentDir(c.game));
+    if (!c.launcher.empty()) roots.push_back(ParentDir(c.launcher));
+    for (const auto& root : roots) {
+        const std::wstring found = FindDllUnder(root, c.search_depth);
         if (!found.empty()) {
             c.dll = found;
             return;
         }
     }
-    const std::wstring found = AutoFindDll(ExeDir(), c.search_depth);
-    if (!found.empty()) c.dll = found;
 }
 
 Config LoadConfig() {
@@ -882,7 +884,8 @@ DWORD WINAPI Worker(LPVOID param) {
     if (pid == 0) {
         PostStatus(L"未找到目标进程，请检查配置或先启动游戏。");
     } else if (!FileExists(c.dll)) {
-        PostStatus(L"未找到 Backlane.Core.dll，请检查运行时目录（当前: " + c.dll + L"）。");
+        PostStatus(L"未找到 Backlane.Core.dll：请将 Backlane 运行时放到启动器同目录（Backlane\\Backlane.Core.dll），"
+                   L"或在 SpBridgeLauncher.ini 设置 RuntimeRoot。当前: " + c.dll);
     } else {
         PostStatus(L"运行时: " + c.dll);
         g_config.dll = c.dll;
@@ -1637,6 +1640,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             g_hwnd = hwnd;
             SetTimer(hwnd, IDT_REFRESH, 1000, nullptr);
             RefreshStatus(true);
+            Log(L"运行时 DLL: " + g_process.dll +
+                (FileExists(g_process.dll) ? L" (已找到)" : L" (未找到)"));
             return 0;
         case WM_ERASEBKGND:
             return 1;

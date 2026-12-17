@@ -72,7 +72,7 @@ CloseAfterAttach=0
 
 - `TargetProcess`：要等待的进程名；`TARGET_PROCESS.exe` 表示优先自动探测。
 - `ProcessKeywords`：自动探测时的关键词，逗号分隔。
-- `RuntimeRoot` / `RuntimeDll`：注入 DLL 所在目录与文件名；找不到时自动搜索。
+- `RuntimeRoot` / `RuntimeDll`：注入 DLL 所在目录与文件名；找不到时按以下顺序自动搜索 `Backlane.Core.dll`：`RuntimeRoot` → 启动器同目录（含 `Backlane\`、`runtime\` 子目录）→ 启动器上级目录 → 游戏目录/启动器所在目录，深度由 `RuntimeSearchDepth` 控制。
 - `LaunchMode`：`auto` / `launcher` / `direct`，对应顶部第二段分段栏。
 - `GamePath`：直接启动的游戏路径；可填游戏 exe 或游戏目录（目录时自动解析 exe）；留空则跳过。
 - `LauncherPath` / `LauncherArgs`：先启动第三方启动器。
@@ -135,6 +135,7 @@ python tools\package_release.py --runtime E:\path\to\backlane-stage ^
 ## 调试
 
 - 双击 exe 即可打开主界面；不需要命令行参数。
+- 运行时目录：发布包（`dist\SpBridge-<版本>-windows-x64\`）已把 `Backlane\` 放在启动器旁边，可直接运行。若单独运行 `bin\SpBridgeLauncher.exe`，需要把 `Backlane\` 目录（含 `Backlane.Core.dll`、`SpBridgeCore.dll` 与 5 个分类插件）复制到 `bin\` 下，或在 `SpBridgeLauncher.ini` 里把 `RuntimeRoot` 指向运行时目录；启动日志会记录 `运行时 DLL: ... (已找到/未找到)`。
 - 默认不在启动时提权，点击功能按钮时才请求管理员权限；提权重启后的新实例会自动继续执行刚才的操作。
 - 调试可用：`SpBridgeLauncher.exe --no-elevate`（跳过提权）、`--action=start|inject`（启动后自动执行操作）、`--show-error`（错误弹 MessageBox）。
 - 排查时查看 `SpBridgeLauncher.log`：会记录候选进程、自动发现的运行时路径、注入结果与按键发送情况。

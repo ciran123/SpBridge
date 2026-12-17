@@ -19,7 +19,7 @@ if not exist "%ROOT%\build\launcher" mkdir "%ROOT%\build\launcher"
 rc /nologo /fo "%ROOT%\build\launcher\app.res" "%ROOT%\launcher\app.rc"
 if errorlevel 1 exit /b 1
 
-copy /y "%ROOT%\SpBridgeLauncher.ini" "%ROOT%\bin\SpBridgeLauncher.ini" >nul
+if not exist "%ROOT%\bin\SpBridgeLauncher.ini" copy /y "%ROOT%\SpBridgeLauncher.ini" "%ROOT%\bin\SpBridgeLauncher.ini" >nul
 
 cl /nologo /utf-8 /EHsc /O2 /W4 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
   /Fo:"%ROOT%\build\launcher\\" /Fe:"%ROOT%\bin\SpBridgeLauncher.exe" ^
