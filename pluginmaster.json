@@ -1,0 +1,97 @@
+[
+  {
+    "Name": "战斗",
+    "InternalName": "ciran.sp-combat",
+    "Version": "0.6.0",
+    "Author": "ciran",
+    "Punchline": "一击、无敌、资源、攻速与保命。",
+    "Description": "一击、无敌、资源、攻速与保命。",
+    "Games": [
+      "sp"
+    ],
+    "ApiMajor": 1,
+    "Tags": [
+      "spbridge"
+    ],
+    "RepoUrl": "",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-combat-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-combat-0.6.0.zip",
+    "AcceptsFeedback": false
+  },
+  {
+    "Name": "移动",
+    "InternalName": "ciran.sp-movement",
+    "Version": "0.6.0",
+    "Author": "ciran",
+    "Punchline": "加速、飞行、穿墙、跳跃与坐骑。",
+    "Description": "加速、飞行、穿墙、跳跃与坐骑。",
+    "Games": [
+      "sp"
+    ],
+    "ApiMajor": 1,
+    "Tags": [
+      "spbridge"
+    ],
+    "RepoUrl": "",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-movement-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-movement-0.6.0.zip",
+    "AcceptsFeedback": false
+  },
+  {
+    "Name": "世界",
+    "InternalName": "ciran.sp-world",
+    "Version": "0.6.0",
+    "Author": "ciran",
+    "Punchline": "遭遇、迷雾、地图传送、雷达与收集。",
+    "Description": "遭遇、迷雾、地图传送、雷达与收集。",
+    "Games": [
+      "sp"
+    ],
+    "ApiMajor": 1,
+    "Tags": [
+      "spbridge"
+    ],
+    "RepoUrl": "",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-world-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-world-0.6.0.zip",
+    "AcceptsFeedback": false
+  },
+  {
+    "Name": "自动",
+    "InternalName": "ciran.sp-automation",
+    "Version": "0.6.0",
+    "Author": "ciran",
+    "Punchline": "收集、开箱、解锁、解谜与对话。",
+    "Description": "收集、开箱、解锁、解谜与对话。",
+    "Games": [
+      "sp"
+    ],
+    "ApiMajor": 1,
+    "Tags": [
+      "spbridge"
+    ],
+    "RepoUrl": "",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-automation-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-automation-0.6.0.zip",
+    "AcceptsFeedback": false
+  },
+  {
+    "Name": "显示",
+    "InternalName": "ciran.sp-display",
+    "Version": "0.6.0",
+    "Author": "ciran",
+    "Punchline": "视野、HUD 与人群显示。",
+    "Description": "视野、HUD 与人群显示。",
+    "Games": [
+      "sp"
+    ],
+    "ApiMajor": 1,
+    "Tags": [
+      "spbridge"
+    ],
+    "RepoUrl": "",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-display-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-display-0.6.0.zip",
+    "AcceptsFeedback": false
+  }
+]

@@ -26,6 +26,16 @@
 - 请仅在自己完全了解风险的环境中短时、限制性使用。
 - 出现闪退、功能异常或日志报错时，应立即停用并保留日志。
 
+## 📦 下载与发布
+
+普通用户无需构建源码，直接到 [Releases](https://github.com/ciran123/SpBridge/releases) 下载：
+
+- `SpBridge-1.0.0-windows-x64.zip`：完整运行包（`GameHelper.exe`、`runtime-loader.exe`、`GameHelper.ini`、`runtime\`、5 个分类插件与文档），解压后运行 `GameHelper.exe`。
+- `SHA256SUMS.txt`：运行包与 5 个单插件包的 SHA-256 校验和。
+- `ciran.sp-{combat,movement,world,automation,display}-0.6.0.zip`：5 个分类插件的单独压缩包。
+
+在线插件源索引：`https://raw.githubusercontent.com/ciran123/SpBridge/main/pluginmaster.json`（配合 Release 中的单插件包使用）。
+
 ## 功能
 
 - 共享核心 `SpBridgeCore.dll`：配置持久化、热键轮询、状态查询、Lua 运行时桥接。
@@ -48,6 +58,7 @@ manifests/           5 个分类插件清单
 tools/               构建与插件开关脚本
 docs/                用户/开发者/API/安全文档
 dist/                发布产物（gitignored）：发布目录、zip、SHA256SUMS.txt、在线插件源索引
+pluginmaster.json    在线插件源索引（指向 GitHub Releases 中的单插件包）
 build/               编译中间目录（gitignored，按需重建）
 LICENSE              AGPL-3.0-only
 NOTICE               第三方参考与致谢
