@@ -30,15 +30,39 @@
 
 普通用户无需构建源码，直接到 [Releases](https://github.com/ciran123/SpBridge/releases) 下载：
 
-- `SpBridge-1.0.0-windows-x64.zip`：完整运行包（`GameHelper.exe`、`runtime-loader.exe`、`GameHelper.ini`、`runtime\`、5 个分类插件与文档），解压后运行 `GameHelper.exe`。
+- `SpBridge-1.0.1-windows-x64.zip`：完整运行包（`GameHelper.exe`、`runtime-loader.exe`、`GameHelper.ini`、`runtime\`、5 个分类插件与文档），解压后运行 `GameHelper.exe`。
 - `SHA256SUMS.txt`：运行包与 5 个单插件包的 SHA-256 校验和。
 - `ciran.sp-{combat,movement,world,automation,display}-0.6.0.zip`：5 个分类插件的单独压缩包。
 
 在线插件源索引：`https://raw.githubusercontent.com/ciran123/SpBridge/main/pluginmaster.json`（配合 Release 中的单插件包使用）。
 
+## 🧩 插件与效果
+
+5 个分类插件共用 `SpBridgeCore.dll`，**默认全部关闭**，在宿主插件管理的「已安装」中按需启用；首次启用任一分类时核心加载并安装 Lua 运行时桥接，停用全部分类后核心自动停止。每个分类页顶部有 5 个分类跳转按钮，状态行显示 `OnTick` 次数与最近效果摘要。
+
+| 插件 | ID（发布包） | 作用与效果（共 62 项） |
+| --- | --- | --- |
+| **战斗** | `ciran.sp-combat` | **秒杀与生存**：一击必杀、维持一击、一击档位、无敌、霸体、无限体力/能量/大招/武器能量、无限处决、自动保命、自动防御、自动攻击<br>**输出与节奏**：攻速加成/倍率、移速属性加成/倍率、无视防御、子弹磁吸、隐藏伤害数字、大招回能倍率<br>**清场**：击杀光环（模式/间隔）、聚怪（距离）、冻结怪物 |
+| **移动** | `ciran.sp-movement` | 自身加速/速度、飞行（飞行/步行速度）、超级跳跃/跳跃速度、落地无硬直、穿墙、坐骑飞行、坐骑竞速/倍率、角色缩放/比例 |
+| **世界** | `ciran.sp-world` | 屏蔽遭遇、关闭迷雾、跳过交互、地图传送（需先打开大地图）、雷达增强/倍率、收集过滤 |
+| **自动** | `ciran.sp-automation` | 远程收集、传送开箱/开箱间隔、刷追踪怪、解锁传送点、自动开锁、自动对话、跳过剧情、自动 QTE、自动识破 |
+| **显示** | `ciran.sp-display` | 视野增强/增量、隐藏 HUD、隐藏底栏、隐藏人群 |
+
+通用机制：
+
+- **热键**：每个布尔项可绑定独立热键；槽位 62「全部关闭」、63「地图传送」；支持 Ctrl/Shift/Alt 组合与单独修饰键，捕获中按 Esc 清除。
+- **安全阀**：每页提供「全部关闭」「恢复本页默认」；B 级功能开启约 5 分钟后自动关闭（`safety.txt`，可调）；数值超范围自动钳制（`[cfg] clamped`）。
+- **自动暂停**：不在大世界（加载/切图/结算）时自动跳过战斗、移动、传送等逻辑，日志 `[rt] paused` / `[rt] resumed`。
+- **可观测**：`[eff]` 效果摘要、`[cfg]` 配置推送、`[hotkey]` 热键、`[safety]` 自动关闭；`sp_bridge.log` 与 `lua_console.log` 达 1 MiB 自动轮转。
+- **持久化**：配置写入 `cfg.txt`（保存前备份 `cfg.txt.bak`），热键写入 `hotkeys.txt`。
+
+> **游戏内查看**：进入大世界后按 `Insert`（可在 `GameHelper.ini` 的 `ToggleKey` 修改），左侧进入「插件 → 已安装」，再选 战斗/移动/世界/自动/显示。每个分类页顶部有分类跳转按钮，状态行显示 `OnTick` 次数与最近效果摘要。详细步骤与微调流程见 [docs/IN_GAME_UI.md](docs/IN_GAME_UI.md)。
+>
+> 说明：发布包使用 `ciran.sp-*` 插件 ID（见 `pluginmaster.json`）；仓库源码构建默认使用通用 ID `spbridge.*`（`manifests/` 与 `ui_plugin.cpp`），目标进程名以占位符表示，且不包含模块隐藏实现。
+
 ## 功能
 
-- 共享核心 `SpBridgeCore.dll`：配置持久化、热键轮询、状态查询、Lua 运行时桥接。
+- 共享核心 `SpBridgeCore.dll`：配置持久化、热键轮询、状态查询、效果摘要、Lua 运行时桥接。
 - 5 个分类插件：战斗、移动、世界、自动、显示；默认全部关闭。
 - C ABI：`sp_core_*` 接口供分类插件调用，不依赖核心源码。
 - 配置表：62 项配置，UI 标签、默认值与安全范围集中定义。
@@ -86,6 +110,8 @@ tools\package_release.bat <backlane-stage-dir> [repo-base-url] [plugin-build-dir
 ## 文档
 
 - [用户指南](docs/USER_GUIDE.md)
+- [游戏内插件界面与微调流程](docs/IN_GAME_UI.md)
+- [归档功能盘点与复用建议](docs/ARCHIVED_FEATURES.md)
 - [一键启动器](docs/LAUNCHER.md)
 - [开发者指南](docs/DEVELOPER_GUIDE.md)
 - [架构说明](docs/ARCHITECTURE.md)

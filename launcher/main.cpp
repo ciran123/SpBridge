@@ -34,7 +34,7 @@ constexpr int ID_START = 1001;
 constexpr int ID_INJECT = 1002;
 constexpr int CAPTION_HEIGHT = 64;
 constexpr int CARD_TOP = 150;
-constexpr wchar_t kAppVersion[] = L"1.0.0";
+constexpr wchar_t kAppVersion[] = L"1.0.1";
 
 enum class Mode { Launch, Settings };
 

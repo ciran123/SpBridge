@@ -13,9 +13,9 @@
     "Tags": [
       "spbridge"
     ],
-    "RepoUrl": "",
-    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-combat-0.6.0.zip",
-    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-combat-0.6.0.zip",
+    "RepoUrl": "https://github.com/ciran123/SpBridge",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-combat-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-combat-0.6.0.zip",
     "AcceptsFeedback": false
   },
   {
@@ -32,9 +32,9 @@
     "Tags": [
       "spbridge"
     ],
-    "RepoUrl": "",
-    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-movement-0.6.0.zip",
-    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-movement-0.6.0.zip",
+    "RepoUrl": "https://github.com/ciran123/SpBridge",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-movement-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-movement-0.6.0.zip",
     "AcceptsFeedback": false
   },
   {
@@ -51,9 +51,9 @@
     "Tags": [
       "spbridge"
     ],
-    "RepoUrl": "",
-    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-world-0.6.0.zip",
-    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-world-0.6.0.zip",
+    "RepoUrl": "https://github.com/ciran123/SpBridge",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-world-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-world-0.6.0.zip",
     "AcceptsFeedback": false
   },
   {
@@ -70,9 +70,9 @@
     "Tags": [
       "spbridge"
     ],
-    "RepoUrl": "",
-    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-automation-0.6.0.zip",
-    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-automation-0.6.0.zip",
+    "RepoUrl": "https://github.com/ciran123/SpBridge",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-automation-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-automation-0.6.0.zip",
     "AcceptsFeedback": false
   },
   {
@@ -89,9 +89,9 @@
     "Tags": [
       "spbridge"
     ],
-    "RepoUrl": "",
-    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-display-0.6.0.zip",
-    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.0/ciran.sp-display-0.6.0.zip",
+    "RepoUrl": "https://github.com/ciran123/SpBridge",
+    "DownloadLinkInstall": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-display-0.6.0.zip",
+    "DownloadLinkUpdate": "https://github.com/ciran123/SpBridge/releases/download/v1.0.1/ciran.sp-display-0.6.0.zip",
     "AcceptsFeedback": false
   }
 ]

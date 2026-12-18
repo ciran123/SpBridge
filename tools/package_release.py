@@ -12,13 +12,15 @@ Usage:
   python tools/package_release.py ^
       --runtime E:/path/to/backlane-stage ^
       --plugin-build build/package ^
-      --repo-base https://github.com/<owner>/<repo>/releases/download/v1.0.0
+      --repo-base https://github.com/<owner>/<repo>/releases/download/v1.0.1
+      --repo-url  https://github.com/<owner>/<repo>
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 import zipfile
@@ -74,7 +76,7 @@ def load_json(path: Path):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build SpBridge release package")
-    parser.add_argument("--version", default="1.0.0", help="Release version (default 1.0.0)")
+    parser.add_argument("--version", default="1.0.1", help="Release version (default 1.0.1)")
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parent.parent),
                         help="sp-bridge repository root")
     parser.add_argument("--runtime", required=True,
@@ -87,6 +89,8 @@ def main() -> int:
     parser.add_argument("--out", default=None, help="Output directory (default: <repo>/dist)")
     parser.add_argument("--repo-base", default="",
                         help="HTTPS base URL for per-plugin zips (pluginmaster.json links)")
+    parser.add_argument("--repo-url", default="",
+                        help="Project repository URL for pluginmaster RepoUrl; derived from --repo-base when omitted")
     args = parser.parse_args()
 
     repo = Path(args.repo).resolve()
@@ -140,8 +144,8 @@ def main() -> int:
         shutil.copy2(repo / name, stage / name)
     docs_dir = stage / "docs"
     docs_dir.mkdir()
-    for name in ("LAUNCHER.md", "USER_GUIDE.md", "SAFETY.md"):
-        shutil.copy2(repo / "docs" / name, docs_dir / name)
+    for doc in sorted((repo / "docs").glob("*.md")):
+        shutil.copy2(doc, docs_dir / doc.name)
 
     # Runtime (clean: no logs, caches, crash dumps or local state).
     runtime_dst = stage / "runtime"
@@ -193,6 +197,11 @@ def main() -> int:
     zips_dir = repo_dir / "zips"
     zips_dir.mkdir(parents=True)
     base = args.repo_base.rstrip("/")
+    repo_url = args.repo_url.rstrip("/")
+    if not repo_url and base:
+        match = re.match(r"^(https://github\.com/[^/]+/[^/]+)", base)
+        if match:
+            repo_url = match.group(1)
     index: list[dict] = []
     for entry in plugins:
         manifest = entry["manifest"]
@@ -202,7 +211,12 @@ def main() -> int:
         zip_path = zips_dir / zip_name
         zip_dir(entry["dir"], zip_path)
         checksums.append((f"repo/zips/{zip_name}", sha256_file(zip_path)))
-        download = f"{base}/{zip_name}" if base else f"https://github.com/OWNER/REPO/releases/download/v{version}/{zip_name}"
+        if base:
+            download = f"{base}/{zip_name}"
+        elif repo_url:
+            download = f"{repo_url}/releases/download/v{version}/{zip_name}"
+        else:
+            download = f"https://github.com/OWNER/REPO/releases/download/v{version}/{zip_name}"
         index.append({
             "Name": manifest.get("name", plugin_id),
             "InternalName": plugin_id,
@@ -213,7 +227,7 @@ def main() -> int:
             "Games": manifest.get("games", ["sp"]),
             "ApiMajor": manifest.get("api", {}).get("major", 1),
             "Tags": ["spbridge"],
-            "RepoUrl": f"{base}/../.." if base else "",
+            "RepoUrl": repo_url,
             "DownloadLinkInstall": download,
             "DownloadLinkUpdate": download,
             "AcceptsFeedback": False,
