@@ -1,4 +1,5 @@
-// Active M.cfg entries exposed by the plugin UI (62 of the original 79; the rest are archived).
+// Active M.cfg entries exposed by the plugin UI (64 total: the original 62 plus two appended
+// entries; the remaining archived keys stay out of the UI).
 // Entries are ordered by category: Combat, Movement, World, Automation, Display.
 // Do not edit by hand without keeping src/cfg_ui.h in the same order.
 #pragma once
@@ -85,8 +86,12 @@ inline constexpr CfgEntry kCfgTable[] = {
     {"hideAllHud", CfgType::Bool, false},
     {"hideUidBar", CfgType::Bool, false},
     {"hideNpcCrowd", CfgType::Bool, false},
+
+    // Appended entries (kept at the end so existing hotkey slots 0..61 stay stable).
+    {"forcePerfectDodge", CfgType::Bool, false},  // Combat
+    {"remoteCollectRange", CfgType::Int, 22},     // Automation (meters, clamped 10..30)
 };
 
-inline constexpr int kCfgCount = 62;
+inline constexpr int kCfgCount = 64;
 
 }  // namespace spbridge

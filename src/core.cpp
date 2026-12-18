@@ -31,6 +31,9 @@ namespace {
 
 constexpr int kSlotAllOff = SP_CORE_HOTKEY_ALL_OFF;
 constexpr int kSlotMapTp = SP_CORE_HOTKEY_MAP_TP;
+constexpr int kSlotForceDodge = SP_CORE_HOTKEY_FORCE_DODGE;
+constexpr int kSlotAtk = SP_CORE_HOTKEY_ATK;
+constexpr int kLegacyCfgHotkeySlots = 62;
 constexpr int kHotkeySlots = SP_CORE_HOTKEY_SLOTS;
 
 struct HostSlot {
@@ -100,7 +103,8 @@ bool IsBKey(int index) {
         "infiniteWeaponEnergy", "unlimitedExec", "autoDefenseAssist", "autoOffenseAssist",
         "atkSpeedOn", "moveSpeedAttrOn", "bulletMagnetism", "selfSpeed", "superJump",
         "infiniteHorseFly", "horseRaceSpeedOn", "blockRandomEncounter", "disableMapFog",
-        "skipInteractCheck", "autoLockpick", "autoUnlockTpPoints", "autoRemoteCollect"};
+        "skipInteractCheck", "autoLockpick", "autoUnlockTpPoints", "autoRemoteCollect",
+        "forcePerfectDodge"};
     const char* const key = kCfgTable[index].key;
     for (const char* const b : kB) {
         if (std::strcmp(key, b) == 0) return true;
@@ -124,6 +128,7 @@ bool ClampCfgValue(int index, double& value) {
         {"ultRecoverMult", 1.0, 10.0},
         {"charScaleVal", 0.3, 3.0},
         {"jumpVelocityVal", 600.0, 2500.0},
+        {"remoteCollectRange", 10.0, 30.0},
     };
     const char* const key = kCfgTable[index].key;
     for (const Range& range : kRanges) {
@@ -439,17 +444,18 @@ int AllOffInternal(CoreState& s) {
 
 int TriggerSlot(CoreState& s, int slot, const char* source) {
     if (slot < 0 || slot >= kHotkeySlots) return -1;
-    if (slot < kCfgCount) {
-        if (kCfgTable[slot].type != CfgType::Bool) return -1;
+    auto toggle_cfg = [&s, source](int index) -> int {
+        if (index < 0 || index >= kCfgCount || kCfgTable[index].type != CfgType::Bool) return -1;
         double current = 0.0;
         {
             std::lock_guard<std::mutex> lock(s.cfg_mutex);
-            current = s.cfg[slot];
+            current = s.cfg[index];
         }
         const double next = current != 0.0 ? 0.0 : 1.0;
-        LogLine("[hotkey] %s toggle %s -> %d", source, kCfgTable[slot].key, next != 0.0 ? 1 : 0);
-        return SetValueInternal(s, slot, next);
-    }
+        LogLine("[hotkey] %s toggle %s -> %d", source, kCfgTable[index].key, next != 0.0 ? 1 : 0);
+        return SetValueInternal(s, index, next);
+    };
+    if (slot < kLegacyCfgHotkeySlots) return toggle_cfg(slot);
     if (slot == kSlotAllOff) {
         LogLine("[hotkey] %s all-off", source);
         return AllOffInternal(s);
@@ -462,6 +468,17 @@ int TriggerSlot(CoreState& s, int slot, const char* source) {
             "local ok, res = pcall(M.TpBigMapCenter)\n"
             "return 'map-tp ' .. tostring(ok) .. ' ' .. tostring(res)\n";
         s.lua.QueueLuaUpdate(std::string(kMapTpChunk));
+        return 0;
+    }
+    if (slot == kSlotForceDodge) return toggle_cfg(FindKeyIndex("forcePerfectDodge"));
+    if (slot == kSlotAtk) {
+        LogLine("[hotkey] %s target attack requested", source);
+        static const char kAtkChunk[] =
+            "local M = rawget(_G, '__rt')\n"
+            "if type(M) ~= 'table' or type(M.ApplyAtk) ~= 'function' then return 'no-rt' end\n"
+            "local ok, res = pcall(M.ApplyAtk)\n"
+            "return 'atk ' .. tostring(ok) .. ' ' .. tostring(res)\n";
+        s.lua.QueueLuaUpdate(std::string(kAtkChunk));
         return 0;
     }
     return -1;

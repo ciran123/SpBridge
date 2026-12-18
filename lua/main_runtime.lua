@@ -56,6 +56,7 @@ M.cfg = {
     radarRangeMult = 3.0,
     collectFilter = 0,
     autoRemoteCollect = false,
+    remoteCollectRange = 22,
     autoBoxTp = false,
     autoBoxInterval = 1.8,
     autoFarmTrackedMob = false,
@@ -70,6 +71,7 @@ M.cfg = {
     hideAllHud = false,
     hideUidBar = false,
     hideNpcCrowd = false,
+    forcePerfectDodge = false,
 }
 
 function M.NoteEffect(key, ok, detail)

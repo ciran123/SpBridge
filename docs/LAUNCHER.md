@@ -14,7 +14,7 @@
   - **自动**：先附加已运行的进程；未找到时按配置启动启动器或游戏。
   - **启动器**：走官方启动链，先启动 `LauncherPath`（官方 `Launcher.exe`），找到“白银之城”启动器窗口后自动点击“开始游戏”，再等待目标进程。
   - **直启**：直接启动 `GamePath`。
-- 右侧橙色胶囊显示当前启动器版本（如 `v1.0.1`）。
+- 右侧橙色胶囊显示当前启动器版本（如 `v1.0.2`）。
 
 ### 启动页
 
@@ -126,18 +126,18 @@ bin\GameHelper.ini
 
 ## 封装发布包
 
-`tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url] [plugin-build-dir]`）把启动器、Backlane 运行时、`SpBridgeCore.dll` 与 5 个分类插件打成一个可分发压缩包，并生成在线插件源所需的索引。**`--plugin-build` 必须指向实机可用的插件构建目录**（本工作区为 `work\plugin-build\package`，含游戏专用 Lua 脚本）；仓库内 `build\package` 是脱敏示例构建，仅含通用模板脚本，打包后游戏内 Lua 注入会失败（`bridge_init.lua:6: global 'xprint' is not callable`）。插件版本以各自 `manifest.json` 为准（如 `0.6.0`，插件 ID 为 `ciran.sp-*`），与发布包版本（如 `1.0.1`）相互独立：
+`tools\package_release.py`（或 `tools\package_release.bat <Backlane 运行时目录> [repo-base-url] [plugin-build-dir]`）把启动器、Backlane 运行时、`SpBridgeCore.dll` 与 5 个分类插件打成一个可分发压缩包，并生成在线插件源所需的索引。**`--plugin-build` 必须指向实机可用的插件构建目录**（本工作区为 `work\plugin-build\package`，含游戏专用 Lua 脚本）；仓库内 `build\package` 是脱敏示例构建，仅含通用模板脚本，打包后游戏内 Lua 注入会失败（`bridge_init.lua:6: global 'xprint' is not callable`）。插件版本以各自 `manifest.json` 为准（如 `0.7.0`，插件 ID 为 `ciran.sp-*`），与发布包版本（如 `1.0.2`）相互独立：
 
 ```text
 dist/
-  SpBridge-1.0.1-windows-x64/          解压后的发布目录
+  SpBridge-1.0.2-windows-x64/          解压后的发布目录
     GameHelper.exe                     启动器
     runtime-loader.exe                 手动映射注入器（ACE 环境下实际执行注入）
     GameHelper.ini
     runtime/                           运行时 + SpBridgeCore.dll + 5 个分类插件
       plugins/{combat,movement,world,automation,display}/
     docs/  README.md  LICENSE  NOTICE
-  SpBridge-1.0.1-windows-x64.zip      便携压缩包
+  SpBridge-1.0.2-windows-x64.zip      便携压缩包
   SHA256SUMS.txt                      压缩包与插件 ZIP 的 SHA-256
   repo/pluginmaster.json              Backlane 在线插件索引（5 个分类插件）
   repo/zips/<id>-<插件版本>.zip       单插件 ZIP（根目录直接是 manifest.json）
@@ -153,13 +153,13 @@ dist/
 `pluginmaster.json` 中的下载地址由 `--repo-base` 决定，例如：
 
 ```bat
-python tools\package_release.py --version 1.0.1 --runtime E:\path\to\backlane-stage ^
+python tools\package_release.py --version 1.0.2 --runtime E:\path\to\backlane-stage ^
   --plugin-build E:\path\to\work\plugin-build\package ^
-  --repo-base https://github.com/<owner>/<repo>/releases/download/v1.0.1 ^
+  --repo-base https://github.com/<owner>/<repo>/releases/download/v1.0.2 ^
   --repo-url https://github.com/<owner>/<repo>
 ```
 
-不传 `--repo-base` 时使用 `https://github.com/OWNER/REPO/releases/download/v1.0.1/...` 占位；`--repo-url` 省略时会从 `--repo-base` 自动推导仓库地址。打包脚本只复制干净的运行时文件（不含日志、缓存、崩溃转储与本地状态），并重新生成 `config/plugin-enablement.json`（5 个分类插件默认关闭）。
+不传 `--repo-base` 时使用 `https://github.com/OWNER/REPO/releases/download/v1.0.2/...` 占位；`--repo-url` 省略时会从 `--repo-base` 自动推导仓库地址。打包脚本只复制干净的运行时文件（不含日志、缓存、崩溃转储与本地状态），并重新生成 `config/plugin-enablement.json`（5 个分类插件默认关闭）。
 
 ## 调试
 

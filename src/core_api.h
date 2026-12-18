@@ -53,12 +53,20 @@ SP_CORE_API int sp_core_rescan(void);
 /* Logs the first page frame of a category (diagnostic). */
 SP_CORE_API void sp_core_page_frame(int group, const void* ui);
 
-/* Hotkey slots: 0..61 are the cfg entries (bool entries only), 62 = all-off, 63 = map teleport. */
+/* Hotkey slots:
+ *   0..61  original cfg bool entries (index == slot)
+ *   62     all-off action
+ *   63     map teleport action
+ *   64     perfect dodge toggle (cfg index 62)
+ *   65     target attack one-shot action
+ * Appended cfg entries keep the legacy slots unchanged so existing hotkeys.txt stays valid. */
 #define SP_CORE_HOTKEY_ALL_OFF 62
 #define SP_CORE_HOTKEY_MAP_TP 63
-#define SP_CORE_HOTKEY_SLOTS 64
+#define SP_CORE_HOTKEY_FORCE_DODGE 64
+#define SP_CORE_HOTKEY_ATK 65
+#define SP_CORE_HOTKEY_SLOTS 66
 
-/* group: -1 = all 62 entries, otherwise a CfgGroup value (0..4). Resets values to defaults. */
+/* group: -1 = all entries, otherwise a CfgGroup value (0..4). Resets values to defaults. */
 SP_CORE_API int sp_core_reset_defaults(int group);
 /* Turns every boolean off and resets every value entry to its default, then saves. */
 SP_CORE_API int sp_core_all_off(void);

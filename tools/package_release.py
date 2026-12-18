@@ -12,7 +12,7 @@ Usage:
   python tools/package_release.py ^
       --runtime E:/path/to/backlane-stage ^
       --plugin-build build/package ^
-      --repo-base https://github.com/<owner>/<repo>/releases/download/v1.0.1
+      --repo-base https://github.com/<owner>/<repo>/releases/download/v1.0.2
       --repo-url  https://github.com/<owner>/<repo>
 """
 from __future__ import annotations
@@ -76,7 +76,7 @@ def load_json(path: Path):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build SpBridge release package")
-    parser.add_argument("--version", default="1.0.1", help="Release version (default 1.0.1)")
+    parser.add_argument("--version", default="1.0.2", help="Release version (default 1.0.2)")
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parent.parent),
                         help="sp-bridge repository root")
     parser.add_argument("--runtime", required=True,

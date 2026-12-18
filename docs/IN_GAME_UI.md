@@ -30,15 +30,15 @@
 
 1. 左侧进入 **插件** → **已安装**。
 2. 列表中有 5 个中文分类插件，默认全部关闭：
-   - **战斗**：一击、无敌、资源、攻速、保命、清场。
+   - **战斗**：一击、无敌、资源、攻速、保命、完美闪避、目标攻击力、清场。
    - **移动**：自身加速、飞行/穿墙、超级跳跃、坐骑、角色缩放。
-   - **世界**：屏蔽遭遇、迷雾、跳过交互、地图传送、雷达、收集过滤。
-   - **自动**：远程收集、传送开箱、刷追踪怪、解锁传送点、开锁、对话/剧情/QTE/识破。
+   - **世界**：屏蔽遭遇、迷雾、跳过交互、地图传送、雷达。
+   - **自动**：收集挡位（宝箱/收集物/全部按钮）、远程收集、远程收集范围（10–30 米）、传送开箱、刷追踪怪、解锁传送点、开锁、对话/剧情/QTE/识破。
    - **显示**：视野增强、隐藏 HUD、隐藏底栏、隐藏人群。
 3. 点击任一分类进入详情页：
    - 顶部有 5 个分类跳转按钮（战斗 / 移动 / 世界 / 自动 / 显示）。
    - 状态行显示运行状态、`OnTick` 次数和最近一次效果摘要（`效果：...`）。
-   - 动作行提供“全部关闭”“恢复本页默认”“地图传送”（世界页）等按钮。
+   - 动作行提供“全部关闭”“恢复本页默认”“地图传送”（世界页）、“目标攻击力”（战斗页）等按钮。
    - 每个布尔项右侧有同行热键小按钮，可设置/清除独立热键。
 
 ## 4. 如何确认功能真的生效
@@ -81,10 +81,10 @@
    ```
 5. 重新打包发布：
    ```bat
-   python tools\package_release.py --version 1.0.1 ^
+   python tools\package_release.py --version 1.0.2 ^
      --runtime work\backlane\stage ^
      --plugin-build work\plugin-build\package ^
-     --repo-base https://github.com/ciran123/SpBridge/releases/download/v1.0.1 ^
+     --repo-base https://github.com/ciran123/SpBridge/releases/download/v1.0.2 ^
      --repo-url https://github.com/ciran123/SpBridge
    ```
 6. 验证：重新注入，按 `Insert` 打开界面；确认 `[rt] OnTick is running`、`[draw] first page frame group=N`、`[eff]` 对应项；最后恢复插件全关并关闭测试进程。

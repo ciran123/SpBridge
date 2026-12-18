@@ -1,5 +1,5 @@
-// Chinese labels, categories and widget hints for the 62 active M.cfg entries.
-// Order matches src/cfg_table.h (grouped by category).
+// Chinese labels, categories and widget hints for the 64 active M.cfg entries.
+// Order matches src/cfg_table.h (grouped by category, with appended entries at the end).
 #pragma once
 
 namespace spbridge {
@@ -70,7 +70,7 @@ inline constexpr CfgUiEntry kCfgUiTable[] = {
     {"bigMapCtrlTp", "地图传送", CfgGroup::World, 0.0f, 0.0f, 1.0, 1.0},
     {"radarRangeBoost", "雷达增强", CfgGroup::World, 0.0f, 0.0f, 1.0, 1.0},
     {"radarRangeMult", "雷达倍率", CfgGroup::World, 1.0f, 5.0f, 1.0, 1.0},
-    {"collectFilter", "收集过滤（0/1/2）", CfgGroup::World, 0.0f, 0.0f, 1.0, 1.0},
+    {"collectFilter", "收集挡位", CfgGroup::Automation, 0.0f, 0.0f, 1.0, 1.0},
 
     // Automation (10)
     {"autoRemoteCollect", "远程收集", CfgGroup::Automation, 0.0f, 0.0f, 1.0, 1.0},
@@ -90,8 +90,12 @@ inline constexpr CfgUiEntry kCfgUiTable[] = {
     {"hideAllHud", "隐藏 HUD", CfgGroup::Display, 0.0f, 0.0f, 1.0, 1.0},
     {"hideUidBar", "隐藏底栏", CfgGroup::Display, 0.0f, 0.0f, 1.0, 1.0},
     {"hideNpcCrowd", "隐藏人群", CfgGroup::Display, 0.0f, 0.0f, 1.0, 1.0},
+
+    // Appended entries (same order as cfg_table.h).
+    {"forcePerfectDodge", "完美闪避", CfgGroup::Combat, 0.0f, 0.0f, 1.0, 1.0},
+    {"remoteCollectRange", "远程收集范围（米）", CfgGroup::Automation, 10.0f, 30.0f, 1.0, 1.0},
 };
 
-static_assert(sizeof(kCfgUiTable) / sizeof(kCfgUiTable[0]) == 62);
+static_assert(sizeof(kCfgUiTable) / sizeof(kCfgUiTable[0]) == 64);
 
 }  // namespace spbridge

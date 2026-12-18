@@ -48,7 +48,7 @@ static_assert(kPluginGroup >= 0 && kPluginGroup < static_cast<int>(CfgGroup::Cou
 constexpr const CategoryDef& Def() { return kCategories[kPluginGroup]; }
 
 constexpr const char* kPluginAuthor = "AI";
-constexpr const char* kPluginVersion = "1.0.0";
+constexpr const char* kPluginVersion = "1.0.2";
 constexpr const char* kPageTitle = "功能开关";
 
 struct CoreApi {
@@ -418,6 +418,14 @@ void BACKLANE_CALL DrawPage(void* context, const BacklaneUiServiceV1* ui) {
         ui->same_line(ui->user, 0, 8);
         DrawHotkeyChip(ui, api, SP_CORE_HOTKEY_MAP_TP, capture, "actmap");
     }
+    if constexpr (kPluginGroup == static_cast<int>(CfgGroup::Combat)) {
+        ui->same_line(ui->user, 0, 12);
+        if (ui->button(ui->user, View("目标攻击力##sp_act_atk"), 0, 0)) {
+            api.run_action(SP_CORE_HOTKEY_ATK);
+        }
+        ui->same_line(ui->user, 0, 8);
+        DrawHotkeyChip(ui, api, SP_CORE_HOTKEY_ATK, capture, "actatk");
+    }
     if (st.inject != 3) {
         ui->same_line(ui->user, 0, 12);
         if (ui->button(ui->user, View("重新扫描##sp_act_rescan"), 0, 0) && !busy) api.rescan();
@@ -428,6 +436,9 @@ void BACKLANE_CALL DrawPage(void* context, const BacklaneUiServiceV1* ui) {
     if constexpr (kPluginGroup == static_cast<int>(CfgGroup::World)) {
         ui->text(ui->user, View("地图传送需先打开大地图"));
     }
+    if constexpr (kPluginGroup == static_cast<int>(CfgGroup::Combat)) {
+        ui->text(ui->user, View("目标攻击力：一次性将攻击力设为 999999，高风险，谨慎使用"));
+    }
     ui->separator(ui->user);
 
     for (int i = 0; i < kCfgCount; ++i) {
@@ -436,14 +447,43 @@ void BACKLANE_CALL DrawPage(void* context, const BacklaneUiServiceV1* ui) {
         if (api.get_value(i, &raw) != 0) continue;
         const CfgEntry& entry = kCfgTable[i];
         const CfgUiEntry& item = kCfgUiTable[i];
+        if (std::strcmp(entry.key, "collectFilter") == 0) {
+            static const char* const kModes[3] = {"宝箱", "收集物", "全部"};
+            int cur = static_cast<int>(std::llround(raw));
+            if (cur < 0) cur = 0;
+            if (cur > 2) cur = 2;
+            ui->text(ui->user, View("收集挡位"));
+            for (int m = 0; m < 3; ++m) {
+                ui->same_line(ui->user, 0, 6);
+                char label[64]{};
+                if (ui->button_selected != nullptr) {
+                    std::snprintf(label, sizeof(label), "%s##sp_cf_%d", kModes[m], m);
+                    if (ui->button_selected(ui->user, View(label), 0, 0, cur == m ? 1 : 0, 1)) {
+                        api.set_value(i, static_cast<double>(m));
+                    }
+                } else {
+                    std::snprintf(label, sizeof(label), "%s%s##sp_cf_%d", cur == m ? "● " : "",
+                                  kModes[m], m);
+                    if (ui->button(ui->user, View(label), 0, 0)) {
+                        api.set_value(i, static_cast<double>(m));
+                    }
+                }
+            }
+            continue;
+        }
         if (entry.type == CfgType::Bool) {
             int value = raw != 0.0 ? 1 : 0;
             if (ui->checkbox(ui->user, View(item.label), &value)) {
                 api.set_value(i, value != 0 ? 1.0 : 0.0);
             }
-            // The map teleport switch shares the one-shot teleport hotkey with the button.
-            const int slot =
-                (std::strcmp(entry.key, "bigMapCtrlTp") == 0) ? SP_CORE_HOTKEY_MAP_TP : i;
+            // The map teleport switch and perfect dodge use dedicated action slots so the
+            // original 0..61 cfg hotkey slots stay stable.
+            int slot = i;
+            if (std::strcmp(entry.key, "bigMapCtrlTp") == 0) {
+                slot = SP_CORE_HOTKEY_MAP_TP;
+            } else if (std::strcmp(entry.key, "forcePerfectDodge") == 0) {
+                slot = SP_CORE_HOTKEY_FORCE_DODGE;
+            }
             ui->same_line(ui->user, 0, 16);
             DrawHotkeyChip(ui, api, slot, capture, "row");
         } else if (entry.type == CfgType::Int) {
