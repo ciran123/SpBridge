@@ -11,17 +11,17 @@
 | key | 中文含义 | 当前代码状态 | 复用判断 | 建议 |
 | --- | --- | --- | --- | --- |
 | `forceStealth` | 强制潜行 | `ApplyCombatFlags()` 内调用 `ForceAllCharacterStealth`，在 `forceStealth` 为真时进入 tick 条件 | **可直接复用** | 加回 cfg/UI 即可；建议 B 级，短时使用 |
-| `forcePerfectDodge` | 强制完美闪避 | `ApplyCombatFlags()` / `ApplyAdaptiveAssist()` 有完整逻辑，tick 条件已包含 | **可直接复用** | 优先候选；B 级 |
+| `forcePerfectDodge` | 强制完美闪避 | 战斗类（生存/辅助）。`ApplyCombatFlags()` 调用 `K2_Debug_ToggleForcePerfectDodge`，无原生入口时回退到 `ApplyAdaptiveAssist()` 的防御辅助；tick 条件已包含 | **可直接复用** | 归入战斗插件；B 级，优先候选 |
 | `constellationAffix` | 星宿词条 | `ApplyConstellationAffix()` 存在，`OnTick` 每 0.45s 调用 | **代码在，但风险/稳定性未知** | 不建议直接恢复；若恢复先单账号短时验证，按 C 级对待 |
 | `aimAssistOutFight` | 战斗外瞄准辅助 | `ApplyCombatCVars()` 通过 `ExecCmd('SP.DebugAimAssistOutFight ...')` 下发，已纳入 `cmdSig` | **可直接复用** | 加回 cfg/UI 即可；B 级 |
 | `noHitStop` | 无受击停顿 | `ApplyCombatCVars()` 通过 `Dilation.Enable.PauseFrame` 下发，已纳入 `cmdSig` | **可直接复用** | 加回 cfg/UI 即可；A/B 级 |
 | `disableAffix` | 关闭词缀系统 | `ApplyCombatCVars()` 通过 `SP.Affix.bDisableAffixSystem` 下发，已纳入 `cmdSig` | **可直接复用** | 加回 cfg/UI 即可；B 级 |
-| `targetAtk` | 目标攻击力 | `ApplyAtk(val)` 读取 `targetAtk`，但 `ApplyAtk` 全文件只有定义、无调用 | **需补动作入口** | 需要 UI 按钮/动作，不可只加开关；C 级 |
+| `targetAtk` | 目标攻击力 | 战斗类（属性修改）。`ApplyAtk(val)` 通过 `ExecuteChangePlayerAttribute(ATK, v)` 与 `RoleManager.UpdateCharacterAttribute(Mod_Additive=v)` 直接改写玩家攻击力，默认 999999；全文件只有定义、无调用，且没有恢复函数 | **需补动作入口** | 一次性动作/按钮，不可只加开关；高封号风险，C 级 |
 | `globalSpeed` | 全局变速 | `ApplyMovement()` / `TickMovement()` 有完整逻辑，tick 条件已包含 | **可直接复用** | 风险高，建议 C 级；若恢复必须保留自动关闭与数值钳制 |
 | `globalSpeedVal` | 全局变速倍率 | 与 `globalSpeed` 绑定，Lua 有 0.1–10 钳制 | **可直接复用** | 建议限制在 1.0–2.0，短时 |
 | `cheatMoveSpeed` | 作弊移动速度 | `ToggleCheatMove()` 存在，但全文件只有定义、无调用 | **需补动作入口** | 需要按钮/动作；C 级 |
 | `noAirWall` | 无视空气墙 | `ApplyAirWall()` 存在，但 `noAirWall` 在 Lua 中 0 次读取，函数无调用 | **死开关，需接线** | 不建议；若需要单独验证 `ApplyAirWall` 后再接 |
-| `wideCollectRange` | 扩大收集范围 | `ApplyCollectRange()` 存在，但 `wideCollectRange` 0 次读取，函数无调用 | **死开关，需接线** | 已有 `collectFilter`，不建议恢复 |
+| `wideCollectRange` | 扩大收集范围 | 世界类。`ApplyCollectRange(wide)` 修改 `SMC_BW_CollectionObject` 的 `AutoOperateFlyRange`（800→6000）与 `AutoOperateFlyNum`（10→60），这是游戏自动飞行/自动操作的范围；但 `wideCollectRange` 0 次读取，函数无调用 | **死开关，需接线** | 不影响「远程收集」；远程收集半径在 `RemoteCollectNearby()` 中硬编码为 2200（约 22m），可改为配置项但超出服务器交互范围可能被拒绝 |
 | `horseCruiseOn` | 坐骑巡航 | 逻辑只在 `ApplyHorseFly()` 内读取；当前 `ApplyHorseFly` 仅由 `infiniteHorseFly` 离散开关触发 | **可复用但需补接线** | 若恢复，需要纳入 `cmdSig`/tick 条件；C 级 |
 | `horseCruiseHeight` | 坐骑巡航高度 | 与 `horseCruiseOn` 绑定，Lua 有 5000–40000 钳制 | **可复用但需补接线** | 同上；C 级 |
 | `forceStreamBoxes` | 强制加载流送区域 | `ApplyWorldQoL()` 调用 `SetForceStreamCollectionObj`，tick 条件已包含 | **可直接复用** | 加回 cfg/UI 即可；B 级 |
