@@ -38,7 +38,8 @@
 3. 点击任一分类进入详情页：
    - 顶部有 5 个分类跳转按钮（战斗 / 移动 / 世界 / 自动 / 显示）。
    - 状态行显示运行状态、`OnTick` 次数和最近一次效果摘要（`效果：...`）。
-   - 动作行提供“全部关闭”“恢复本页默认”“地图传送”（世界页）、“目标攻击力”（战斗页）等按钮。
+   - 动作行提供“全部关闭”“恢复本页默认”“地图传送”（世界页）、“目标攻击力”“暴击拉满”（战斗页）等按钮。
+   - 一次性动作按钮（不占热键槽）：世界页「打开界面（仅开 UI，不领奖）」10 个界面按钮 + 管家扫荡 + 传送宝箱 / 传送解谜并解谜；自动页「跳过任务步骤」「强制跳过演出」、秒开（开锁/保险箱）、秒过（解谜/提灯/拍照/书籍/证据/勘察/试用/咖啡/投影/小丑牌/案件板/曝光）、悬赏（接取全部/恢复/复活/自动宝石/批量宝石）、领奖系统（26 个可关闭的系统开关 + 一键领奖 + 每日一条龙）。每个按钮的结果写入 `[eff] act:<name> ok|fail: <detail>`，同时 `sp_bridge.log` 有 `[action] <name> arg=<n>`。
    - 每个布尔项右侧有同行热键小按钮，可设置/清除独立热键。
 
 ## 4. 如何确认功能真的生效
@@ -81,10 +82,10 @@
    ```
 5. 重新打包发布：
    ```bat
-   python tools\package_release.py --version 1.0.2 ^
+   python tools\package_release.py --version 1.0.3 ^
      --runtime work\backlane\stage ^
      --plugin-build work\plugin-build\package ^
-     --repo-base https://github.com/ciran123/SpBridge/releases/download/v1.0.2 ^
+     --repo-base https://github.com/ciran123/SpBridge/releases/download/v1.0.3 ^
      --repo-url https://github.com/ciran123/SpBridge
    ```
 6. 验证：重新注入，按 `Insert` 打开界面；确认 `[rt] OnTick is running`、`[draw] first page frame group=N`、`[eff]` 对应项；最后恢复插件全关并关闭测试进程。

@@ -2,7 +2,7 @@
 
 ## 安装与启动
 
-1. 到 Releases 下载 `SpBridge-1.0.2-windows-x64.zip`，解压到任意目录。
+1. 到 Releases 下载 `SpBridge-1.0.3-windows-x64.zip`，解压到任意目录。
 2. 运行 `GameHelper.exe`，在“启动”页确认启动器路径/游戏目录（或使用自动探测）。
 3. 点击“启动并附加”；进入大世界后按 `Insert` 打开游戏内管理界面（也可由启动器自动发送）。
 

@@ -48,7 +48,7 @@ static_assert(kPluginGroup >= 0 && kPluginGroup < static_cast<int>(CfgGroup::Cou
 constexpr const CategoryDef& Def() { return kCategories[kPluginGroup]; }
 
 constexpr const char* kPluginAuthor = "AI";
-constexpr const char* kPluginVersion = "1.0.2";
+constexpr const char* kPluginVersion = "1.0.3";
 constexpr const char* kPageTitle = "功能开关";
 
 struct CoreApi {

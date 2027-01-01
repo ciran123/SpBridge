@@ -48,9 +48,21 @@ int sp_core_run_action(int slot);
 - `0..61`：配置布尔项
 - `62`：`SP_CORE_HOTKEY_ALL_OFF`
 - `63`：`SP_CORE_HOTKEY_MAP_TP`
-- 总数：`SP_CORE_HOTKEY_SLOTS = 64`
+- `64`：完美闪避（`forcePerfectDodge`）
+- `65`：目标攻击力（`SP_CORE_HOTKEY_ATK`）
+- 总数：`SP_CORE_HOTKEY_SLOTS = 66`
 
 修饰键位：`1=Ctrl`、`2=Shift`、`4=Alt`。
+
+## 命名动作（一次性）
+
+```c
+int sp_core_run_named_action(const char* action, int arg);
+```
+
+不占热键槽的一次性动作。名字为可打印 ASCII、长度 ≤ 48；`arg` 语义由动作决定。调用只写日志 `[action] <name> arg=<n>` 并把动作入队（`LuaHost::QueueLuaUpdate` 队列，上限 32），由 Lua 运行时在下一个 tick 顶部（`M.DrainNamedActions`，在 paused 门控之前）执行 `M.RunNamedAction(action, arg)`；结果写 `[eff] act:<name> ok|fail: <detail>`。
+
+当前动作：`openUI`(0–9)、`openButlerSweep`、`tpChest`、`tpPuzzleSolve`、`skipTask`、`forceSkipAll`、`instantLockpick`、`instantSafe`、`instantPuzzle`、`instantLantern`、`instantPhoto`、`instantBookDecryption`、`instantMindPalaceEvidence`、`instantCaseInspect`、`instantTrialTutorial`、`instantCoffee`、`instantProjection`、`instantBalatroBlind`、`instantCaseBoard`、`instantExpose`、`acceptAllHunts`、`wantedAutoGem`、`wantedRecover`、`wantedRevive`、`wantedBatchGem`、`claimAllDaily`（arg 为 26 位系统掩码，0/负=全部）、`dailyOneClick`、`maxCrit`。
 
 ## 页面帧
 

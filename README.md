@@ -34,9 +34,9 @@
 
 普通用户无需构建源码，直接到 [Releases](https://github.com/ciran123/SpBridge/releases) 下载：
 
-- `SpBridge-1.0.2-windows-x64.zip`：完整运行包（`GameHelper.exe`、`runtime-loader.exe`、`GameHelper.ini`、`runtime\`、5 个分类插件与文档），解压后运行 `GameHelper.exe`。
+- `SpBridge-1.0.3-windows-x64.zip`：完整运行包（`GameHelper.exe`、`runtime-loader.exe`、`GameHelper.ini`、`runtime\`、5 个分类插件与文档），解压后运行 `GameHelper.exe`。
 - `SHA256SUMS.txt`：运行包与 5 个单插件包的 SHA-256 校验和。
-- `ciran.sp-{combat,movement,world,automation,display}-0.7.0.zip`：5 个分类插件的单独压缩包。
+- `ciran.sp-{combat,movement,world,automation,display}-0.8.0.zip`：5 个分类插件的单独压缩包。
 
 在线插件源索引：`https://raw.githubusercontent.com/ciran123/SpBridge/main/pluginmaster.json`（配合 Release 中的单插件包使用）。
 
@@ -54,6 +54,7 @@
 
 通用机制：
 
+- **一次性动作**：不占热键槽的按钮（通过 `sp_core_run_named_action` 排队到 Lua，`[eff] act:<name>` 记录结果）。**世界页**：打开界面（商店/悬赏商店/合成/分解/抽卡/大月卡/悬赏手册/深渊/体力兑换/世界副本，仅开 UI 不领奖）、管家扫荡、传送宝箱、传送解谜并解谜；**自动页**：跳过任务步骤、强制跳过演出、秒开（开锁/保险箱）、秒过（解谜/提灯/拍照/书籍/证据/勘察/试用/咖啡/投影/小丑牌/案件板/曝光）、悬赏（接取全部/恢复/复活/自动宝石/批量宝石）、领奖系统（26 个开关 + 一键领奖 + 每日一条龙）；**战斗页**：暴击拉满。这些按钮大多依赖游戏内 UI/场景，未逐项实机验证，风险自负。
 - **远程收集**：每 0.9 秒扫描自身周围「远程收集范围」内可用的宝箱/收集物（可在自动页调整，10–30 米，默认 22 米），直接发送收集请求，不移动角色；受战斗中禁用、体力消耗类物品排除与服务器校验限制。自动页的「收集挡位」用三个按钮切换：宝箱 / 收集物 / 全部。它不等同于全图远程开箱。
 - **目标攻击力**：战斗页的一次性动作按钮（可绑热键），调用后直接把玩家攻击力设为 999999；没有恢复函数，风险高。
 - **视野增强**：调整相机 FOV（`fovDelta` 0–25，默认 18），关闭时恢复；只改变镜头视野，不是雷达或探测范围。
@@ -73,7 +74,7 @@
 - 5 个分类插件：战斗、移动、世界、自动、显示；默认全部关闭。
 - C ABI：`sp_core_*` 接口供分类插件调用，不依赖核心源码。
 - 配置表：64 项配置，UI 标签、默认值与安全范围集中定义。
-- 热键：64 个槽位，支持组合键与单独修饰键，写入 `hotkeys.txt`。
+- 热键：66 个槽位（0–61 配置项 + 62 全部关闭 + 63 地图传送 + 64 完美闪避 + 65 目标攻击力），支持组合键与单独修饰键，写入 `hotkeys.txt`。
 - 日志：1 MiB 轮转与短时间去重，便于定位“开关无效果”问题。
 - 示例 Lua：AI 生成的通用 tick/config 模板，不包含任何游戏私有逻辑。
 
